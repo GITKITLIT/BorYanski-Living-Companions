@@ -7,6 +7,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -33,6 +34,7 @@ import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
 
 final class BoryaCommands {
     private static final UUID SERVER_CREATOR = new UUID(0, 0);
@@ -45,6 +47,7 @@ final class BoryaCommands {
 
     static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("boryan").then(registerEntity()).then(summonEntity()).then(grantPoints())
+                .then(literal("summon-unowned").requires(source -> source.hasPermissionLevel(2)).then(summonProfile(false)))
                 .then(lifeCommands()).then(legacySkillCommands())
                 .then(literal("sethome").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::setHome)))
@@ -53,6 +56,11 @@ final class BoryaCommands {
                 .then(literal("list").executes(BoryaCommands::list))
                 .then(literal("info").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::info)))
+                .then(literal("locate").then(argument("companion", UuidArgumentType.uuid())
+                        .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::locate)))
+                .then(literal("rename").then(argument("companion", UuidArgumentType.uuid())
+                        .suggests(BoryaCommands::suggestOwned).then(argument("name", StringArgumentType.string())
+                                .executes(BoryaCommands::rename))))
                 .then(literal("select").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::select)))
                 .then(literal("buy").then(argument("companion", UuidArgumentType.uuid())
@@ -157,10 +165,13 @@ final class BoryaCommands {
 
     private static LiteralArgumentBuilder<ServerCommandSource> summonEntity() {
         return literal("summon").requires(source -> source.hasPermissionLevel(2))
-                .then(argument("owner", EntityArgumentType.player()).then(argument("name", StringArgumentType.string())
-                        .executes(context -> summon(context, ""))
-                        .then(argument("prompt", StringArgumentType.string())
-                                .executes(context -> summon(context, StringArgumentType.getString(context, "prompt"))))));
+                .then(argument("owner", EntityArgumentType.player()).then(summonProfile(true)));
+    }
+
+    private static RequiredArgumentBuilder<ServerCommandSource, String> summonProfile(boolean hasOwner) {
+        return argument("name", StringArgumentType.string()).executes(context -> summon(context, hasOwner, ""))
+                .then(argument("prompt", StringArgumentType.string())
+                        .executes(context -> summon(context, hasOwner, StringArgumentType.getString(context, "prompt"))));
     }
 
     private static int bind(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
@@ -179,7 +190,7 @@ final class BoryaCommands {
         }
         Companion companion;
         try {
-            companion = addBound(state, source, owner, StringArgumentType.getString(context, "name"), entity, world,
+            companion = addBound(state, source, Optional.of(owner), StringArgumentType.getString(context, "name"), entity, world,
                     CompanionProfile.defaults());
         } catch (IllegalArgumentException error) {
             return fail(source, "registration_failed", "Use a valid name and check the owner's companion limit.");
@@ -187,10 +198,11 @@ final class BoryaCommands {
         return tell(source, "registered", "Registered %1$s with UUID %2$s.", companion.name(), companion.id().toString());
     }
 
-    private static int summon(CommandContext<ServerCommandSource> context, String prompt) throws CommandSyntaxException {
+    private static int summon(CommandContext<ServerCommandSource> context, boolean hasOwner, String prompt)
+            throws CommandSyntaxException {
         var source = context.getSource();
         var state = state(source);
-        var owner = EntityArgumentType.getPlayer(context, "owner");
+        var owner = hasOwner ? EntityArgumentType.getPlayer(context, "owner") : null;
         var type = BoryaFabric.originalType();
         if (type == null) {
             return fail(source, "original_required", "Summoning requires the original Borya mod.");
@@ -209,38 +221,48 @@ final class BoryaCommands {
         } catch (IllegalArgumentException error) {
             return fail(source, "invalid_profile", "Check the companion name and personality text.");
         }
-        var world = owner.getServerWorld();
-        var pos = owner.getBlockPos();
-        if (!owner.isAlive() || !world.isInBuildLimit(pos) || !world.getWorldBorder().contains(pos)) {
-            return fail(source, "spawn_failed", "A companion could not appear at the owner's current position.");
+        var world = owner == null ? source.getWorld() : owner.getServerWorld();
+        var pos = owner == null ? BlockPos.ofFloored(source.getPosition()) : owner.getBlockPos();
+        if ((owner != null && !owner.isAlive()) || !world.isInBuildLimit(pos) || !world.getWorldBorder().contains(pos)) {
+            return spawnFailed(source, hasOwner);
         }
         var entity = type.create(world, null, pos, SpawnReason.COMMAND, false, false);
         if (!(entity instanceof LivingEntity living) || !BoryaFabric.isBorya(entity) || !world.isSpaceEmpty(living)) {
-            return fail(source, "spawn_failed", "A companion could not appear at the owner's current position.");
+            return spawnFailed(source, hasOwner);
         }
         living.setCustomName(Text.literal(name));
         if (living instanceof MobEntity mob) {
             mob.setPersistent();
         }
         if (!world.spawnEntity(living)) {
-            return fail(source, "spawn_failed", "A companion could not appear at the owner's current position.");
+            return spawnFailed(source, hasOwner);
         }
         Companion companion;
         try {
-            companion = addBound(state, source, owner.getUuid(), name, living, world, profile);
+            companion = addBound(state, source, Optional.ofNullable(owner).map(Entity::getUuid), name, living, world, profile);
         } catch (IllegalArgumentException error) {
             living.discard();
             return fail(source, "registration_failed", "Use a valid name and check the owner's companion limit.");
         }
-        return tell(source, "registered", "Registered %1$s with UUID %2$s.", companion.name(), companion.id().toString());
+        return hasOwner
+                ? tell(source, "registered", "Registered %1$s with UUID %2$s.", companion.name(), companion.id().toString())
+                : tell(source, "registered_unowned", "Registered %1$s without an owner · %2$s.",
+                        companion.name(), companion.id().toString());
     }
 
-    private static Companion addBound(BoryaWorldState state, ServerCommandSource source, UUID owner, String name,
+    private static int spawnFailed(ServerCommandSource source, boolean hasOwner) {
+        return hasOwner
+                ? fail(source, "spawn_failed", "A companion could not appear at the owner's current position.")
+                : fail(source, "spawn_unowned_failed", "A companion could not appear at the command's position.");
+    }
+
+    private static Companion addBound(BoryaWorldState state, ServerCommandSource source, Optional<UUID> owner, String name,
             Entity entity, ServerWorld world, CompanionProfile profile) {
         var operator = source.getPlayer();
         var companion = state.registry().createBound(UUID.randomUUID(), operator == null ? SERVER_CREATOR : operator.getUuid(),
-                Optional.of(owner), name, BoryaFabric.binding(entity, world), profile);
+                owner, name, BoryaFabric.binding(entity, world), profile);
         state.markDirty();
+        BoryaFabric.syncName(entity, companion.name());
         return companion;
     }
 
@@ -307,6 +329,49 @@ final class BoryaCommands {
         state.registry().select(actor, companion.id());
         state.markDirty();
         return tell(source, "selected", "Selected %1$s · %2$s.", companion.name(), companion.id().toString());
+    }
+
+    private static int rename(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
+        var source = context.getSource();
+        var state = state(source);
+        UUID actor = source.getPlayerOrThrow().getUuid();
+        UUID target = id(context);
+        try {
+            if (!state.registry().rename(actor, target, StringArgumentType.getString(context, "name"))) {
+                throw NO_ACCESS.create();
+            }
+        } catch (IllegalArgumentException error) {
+            return fail(source, "invalid_name", "Use a name with 1 to 64 characters and no control characters.");
+        }
+        var renamed = state.registry().find(target).orElseThrow();
+        state.markDirty();
+        renamed.entity().ifPresent(binding -> {
+            var loaded = BoryaFabric.loadedBorya(source.getServer(), binding);
+            if (loaded != null) {
+                BoryaFabric.syncName(loaded, renamed.name());
+            }
+        });
+        return tell(source, "renamed", "Renamed %1$s · %2$s.", renamed.name(), target.toString());
+    }
+
+    private static int locate(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
+        var source = context.getSource();
+        var companion = owned(state(source), source.getPlayerOrThrow().getUuid(), id(context));
+        var binding = companion.entity().orElse(null);
+        String name = companion.name();
+        String target = companion.id().toString();
+        if (binding == null) {
+            return tell(source, "location_inactive", "%1$s · %2$s · %3$s. No active entity.",
+                    name, target, lifeStatus(companion.lives().status()));
+        }
+        var loaded = BoryaFabric.loadedBorya(source.getServer(), binding);
+        if (loaded == null) {
+            return tell(source, "location_unloaded", "%1$s · %2$s · last known dimension: %3$s. Entity is not loaded.",
+                    name, target, binding.dimension());
+        }
+        var pos = loaded.getBlockPos();
+        return tell(source, "location_loaded", "%1$s · %2$s · %3$s · XYZ %4$s %5$s %6$s",
+                name, target, binding.dimension(), pos.getX(), pos.getY(), pos.getZ());
     }
 
     private static int buy(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {

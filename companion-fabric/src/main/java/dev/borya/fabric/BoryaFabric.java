@@ -13,7 +13,11 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 public final class BoryaFabric implements ModInitializer {
@@ -39,6 +43,20 @@ public final class BoryaFabric implements ModInitializer {
 
     static Companion.Entity binding(Entity entity, ServerWorld world) {
         return new Companion.Entity(entity.getUuid(), world.getRegistryKey().getValue().toString());
+    }
+
+    static Entity loadedBorya(MinecraftServer server, Companion.Entity binding) {
+        var dimension = Identifier.tryParse(binding.dimension());
+        var world = dimension == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimension));
+        var entity = world == null ? null : world.getEntity(binding.entityId());
+        return entity != null && entity.isAlive() && isBorya(entity) ? entity : null;
+    }
+
+    static void syncName(Entity entity, String name) {
+        var label = Text.literal(name);
+        if (!label.equals(entity.getCustomName())) {
+            entity.setCustomName(label);
+        }
     }
 
     private static void onDeath(LivingEntity entity, DamageSource damage) {
@@ -91,6 +109,7 @@ public final class BoryaFabric implements ModInitializer {
         }
         BoryaWorldState.get(world.getServer()).ifPresent(state -> state.registry().findByEntity(entity.getUuid())
                 .ifPresent(companion -> {
+                    syncName(entity, companion.name());
                     var current = binding(entity, world);
                     var previous = companion.entity().orElseThrow();
                     if (!current.equals(previous) && state.registry().bindEntity(companion.id(), current)) {

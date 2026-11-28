@@ -4,10 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.entity.Entity;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.Identifier;
 
 final class BoryaActivityExperience {
     private static final int SAMPLE_INTERVAL = 100;
@@ -26,10 +23,8 @@ final class BoryaActivityExperience {
         var bindings = registry.boundEntities();
         var observed = HashMap.<UUID, Activity>newHashMap(bindings.size());
         for (var binding : bindings) {
-            var dimension = Identifier.tryParse(binding.dimension());
-            var world = dimension == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimension));
-            var entity = world == null ? null : world.getEntity(binding.entityId());
-            if (entity == null || !entity.isAlive() || !BoryaFabric.isBorya(entity)) {
+            var entity = BoryaFabric.loadedBorya(server, binding);
+            if (entity == null) {
                 continue;
             }
             var last = previous.get(binding.entityId());
