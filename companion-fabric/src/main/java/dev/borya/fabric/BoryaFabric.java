@@ -11,6 +11,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.mob.Monster;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
@@ -25,6 +26,7 @@ public final class BoryaFabric implements ModInitializer {
         ServerEntityEvents.ENTITY_LOAD.register(BoryaFabric::onEntityLoad);
         ServerLivingEntityEvents.AFTER_DEATH.register(BoryaFabric::onDeath);
         ServerTickEvents.END_SERVER_TICK.register(BoryaRevival::tick);
+        ServerTickEvents.END_SERVER_TICK.register(BoryaActivityExperience::tick);
     }
 
     static boolean isBorya(Entity entity) {
@@ -40,9 +42,22 @@ public final class BoryaFabric implements ModInitializer {
     }
 
     private static void onDeath(LivingEntity entity, DamageSource damage) {
-        if (!isBorya(entity) || !(entity.getWorld() instanceof ServerWorld world)) {
+        if (!(entity.getWorld() instanceof ServerWorld world)) {
             return;
         }
+        if (isBorya(entity)) {
+            recordBoryaDeath(entity, damage, world);
+        } else if (entity instanceof Monster && damage.getAttacker() instanceof LivingEntity fighter
+                && fighter.getWorld() == world && fighter.isAlive() && isBorya(fighter)) {
+            BoryaWorldState.get(world.getServer()).ifPresent(state -> {
+                if (state.registry().earnExperience(binding(fighter, world))) {
+                    state.markDirty();
+                }
+            });
+        }
+    }
+
+    private static void recordBoryaDeath(LivingEntity entity, DamageSource damage, ServerWorld world) {
         var state = BoryaWorldState.get(world.getServer()).orElse(null);
         if (state == null) {
             return;

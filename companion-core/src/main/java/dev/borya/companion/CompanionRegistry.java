@@ -13,6 +13,7 @@ import java.util.UUID;
 
 /** One authoritative registry per server world. The adapter owns game entities and durable saves. */
 public final class CompanionRegistry {
+    public static final int EXPERIENCE_PER_SKILL_POINT = 5;
     private static final int SNAPSHOT_VERSION = 1;
     private static final long OWNERSHIP_OFFER_TICKS = 1_200;
     private static final Comparator<CompanionCard> CARD_ORDER = Comparator
@@ -79,6 +80,10 @@ public final class CompanionRegistry {
         return find(entityOwners.get(entityId));
     }
 
+    public synchronized List<Companion.Entity> boundEntities() {
+        return entityOwners.values().stream().map(companions::get).map(entry -> entry.entity).toList();
+    }
+
     public synchronized int size() {
         return companions.size();
     }
@@ -141,6 +146,20 @@ public final class CompanionRegistry {
         entry.experience = Math.addExact(entry.experience, amount);
     }
 
+    /** Awards one experience from a server-observed activity of the current physical companion. */
+    public synchronized boolean earnExperience(Companion.Entity source) {
+        var entry = companions.get(entityOwners.get(source.entityId()));
+        if (entry == null || !entry.isAlive() || !source.equals(entry.entity) || entry.experience == Long.MAX_VALUE) {
+            return false;
+        }
+        long experience = entry.experience + 1;
+        if (experience % EXPERIENCE_PER_SKILL_POINT == 0 && entry.skillState().availablePoints() < Integer.MAX_VALUE) {
+            skills.grantPoints(entry.id, 1);
+        }
+        entry.experience = experience;
+        return true;
+    }
+
     /** Imports server-normalized legacy skill data once for the whole world, into one empty record. */
     public synchronized boolean importLegacySkills(UUID targetId, int availablePoints, Set<String> unlocked) {
         if (legacySkillsImported || !companions.containsKey(targetId)
@@ -149,6 +168,10 @@ public final class CompanionRegistry {
         }
         legacySkillsImported = true;
         return true;
+    }
+
+    public synchronized boolean hasImportedLegacySkills() {
+        return legacySkillsImported;
     }
 
     /** Binds the first physical entity or records the same entity's dimension change. */

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
@@ -40,13 +41,14 @@ final class BoryaWorldState extends PersistentState {
             () -> new BoryaWorldState(new CompanionRegistry(SKILL_COSTS, DEFAULT_LIVES, MAX_PER_OWNER)),
             BoryaWorldState::read, null);
 
-    private final CompanionRegistry registry;
+    private CompanionRegistry registry;
+    private final BoryaActivityExperience activityExperience = new BoryaActivityExperience();
     private final Map<UUID, BoryaRevival.Site> homes = new HashMap<>();
     private final Map<UUID, BoryaRevival.Plan> plans = new HashMap<>();
     private int revivalCursor;
     private boolean saveFailureReported;
 
-    private BoryaWorldState(CompanionRegistry registry) {
+    BoryaWorldState(CompanionRegistry registry) {
         this.registry = registry;
     }
 
@@ -70,6 +72,10 @@ final class BoryaWorldState extends PersistentState {
 
     CompanionRegistry registry() {
         return registry;
+    }
+
+    BoryaActivityExperience activityExperience() {
+        return activityExperience;
     }
 
     Optional<BoryaRevival.Site> home(UUID companionId) {
@@ -114,6 +120,25 @@ final class BoryaWorldState extends PersistentState {
 
     private static Path savePath(MinecraftServer server) {
         return server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(SAVE_ID + ".dat");
+    }
+
+    static Path legacySkillsPath(MinecraftServer server) {
+        return savePath(server).resolveSibling(BoryaLegacySkills.INPUT_FILE);
+    }
+
+    boolean importLegacySkills(MinecraftServer server, UUID target, int points, Set<String> unlocked) {
+        return importLegacySkills(savePath(server), target, points, unlocked);
+    }
+
+    boolean importLegacySkills(Path file, UUID target, int points, Set<String> unlocked) {
+        // Publish the new ledger to the server only after the ledger and the one-time flag reach disk together.
+        var candidate = CompanionRegistry.restore(SKILL_COSTS, DEFAULT_LIVES, MAX_PER_OWNER, registry.snapshot());
+        if (!candidate.importLegacySkills(target, points, unlocked) || !persist(file, candidate)) {
+            return false;
+        }
+        registry = candidate;
+        setDirty(false);
+        return true;
     }
 
     boolean checkpoint(MinecraftServer server) {
@@ -168,7 +193,11 @@ final class BoryaWorldState extends PersistentState {
 
     @Override
     public NbtCompound writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registries) {
-        nbt.putByteArray(PAYLOAD, CompanionSnapshotCodec.encode(registry.snapshot()));
+        return writeSnapshot(nbt, registry);
+    }
+
+    private NbtCompound writeSnapshot(NbtCompound nbt, CompanionRegistry source) {
+        nbt.putByteArray(PAYLOAD, CompanionSnapshotCodec.encode(source.snapshot()));
         var savedHomes = new NbtCompound();
         homes.forEach((id, home) -> savedHomes.put(id.toString(), home.write()));
         nbt.put("homes", savedHomes);
@@ -180,20 +209,24 @@ final class BoryaWorldState extends PersistentState {
 
     @Override
     public void save(File file, RegistryWrapper.WrapperLookup registries) {
-        if (!isDirty()) {
-            return;
+        if (isDirty() && persist(file.toPath(), registry)) {
+            setDirty(false);
         }
+    }
+
+    private boolean persist(Path file, CompanionRegistry source) {
         try {
             var root = NbtHelper.putDataVersion(new NbtCompound());
-            root.put("data", writeNbt(new NbtCompound(), registries));
-            replaceSave(file.toPath().toAbsolutePath(), root);
-            setDirty(false);
+            root.put("data", writeSnapshot(new NbtCompound(), source));
+            replaceSave(file.toAbsolutePath(), root);
             saveFailureReported = false;
+            return true;
         } catch (IOException | RuntimeException error) {
             if (!saveFailureReported) {
-                LOGGER.error("Could not write the Boryanski world state. Revivals wait for a durable save.", error);
+                LOGGER.error("Could not write the Boryanski world state.", error);
                 saveFailureReported = true;
             }
+            return false;
         }
     }
 
@@ -207,8 +240,13 @@ final class BoryaWorldState extends PersistentState {
                 channel.force(true);
             }
             Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException | RuntimeException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
         }
     }
 }

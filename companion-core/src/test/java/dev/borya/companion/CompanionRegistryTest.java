@@ -52,6 +52,61 @@ final class CompanionRegistryTest {
     }
 
     @Test
+    void awardsExperienceAndPointsOnlyToTheCurrentPhysicalCompanionAcrossRestarts() {
+        var registry = registry();
+        var owner = UUID.randomUUID();
+        var first = create(registry, owner);
+        var second = create(registry, UUID.randomUUID());
+        var fighter = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        var other = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(registry.bindEntity(first.id(), fighter));
+        assertTrue(registry.bindEntity(second.id(), other));
+        assertFalse(registry.earnExperience(new Companion.Entity(UUID.randomUUID(), OVERWORLD)));
+
+        for (int victory = 1; victory < CompanionRegistry.EXPERIENCE_PER_SKILL_POINT; victory++) {
+            assertTrue(registry.earnExperience(fighter));
+        }
+        assertTrue(registry.earnExperience(other));
+        assertEquals(0, registry.find(first.id()).orElseThrow().skills().availablePoints());
+        var moved = new Companion.Entity(fighter.entityId(), "minecraft:the_nether");
+        assertTrue(registry.bindEntity(first.id(), moved));
+
+        var restarted = restore(registry);
+        assertFalse(restarted.earnExperience(fighter));
+        assertTrue(restarted.earnExperience(moved));
+        assertTrue(restarted.earnExperience(moved));
+        var atMilestone = restarted.find(first.id()).orElseThrow();
+        assertEquals(CompanionRegistry.EXPERIENCE_PER_SKILL_POINT + 1L, atMilestone.experience());
+        assertEquals(1, atMilestone.skills().availablePoints());
+        var untouched = restarted.find(second.id()).orElseThrow();
+        assertEquals(1L, untouched.experience());
+        assertEquals(0, untouched.skills().availablePoints());
+
+        assertTrue(restarted.recordDeath(first.id(), new CompanionLives.Death(moved.entityId(), "test:fall", 100)));
+        assertFalse(restarted.earnExperience(moved));
+        var replacement = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(restarted.recordRevival(first.id(), replacement, CompanionLives.Trigger.AUTOMATIC, 110));
+        assertTrue(restarted.earnExperience(replacement));
+        assertEquals(atMilestone.experience() + 1, restarted.find(first.id()).orElseThrow().experience());
+    }
+
+    @Test
+    void capsExperienceAndPointsWithoutWrappingExistingBalances() {
+        var registry = registry();
+        var companion = create(registry, UUID.randomUUID());
+        var fighter = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(registry.bindEntity(companion.id(), fighter));
+        registry.grantExperience(companion.id(), CompanionRegistry.EXPERIENCE_PER_SKILL_POINT - 1);
+        registry.grantPoints(companion.id(), Integer.MAX_VALUE);
+        assertTrue(registry.earnExperience(fighter));
+        assertEquals(Integer.MAX_VALUE, registry.find(companion.id()).orElseThrow().skills().availablePoints());
+
+        registry.grantExperience(companion.id(), Long.MAX_VALUE - CompanionRegistry.EXPERIENCE_PER_SKILL_POINT);
+        assertFalse(registry.earnExperience(fighter));
+        assertEquals(Long.MAX_VALUE, registry.find(companion.id()).orElseThrow().experience());
+    }
+
+    @Test
     void eighthRevivalKeepsIdentityAndNinthDeathArchivesIt() {
         var registry = registry();
         UUID owner = UUID.randomUUID();

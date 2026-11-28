@@ -16,6 +16,9 @@ import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionCard;
 import dev.borya.companion.CompanionLives;
 import dev.borya.companion.CompanionProfile;
+import dev.borya.companion.CompanionRegistry;
+import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -28,6 +31,7 @@ import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.ClickEvent;
 import net.minecraft.text.Text;
 
 final class BoryaCommands {
@@ -41,7 +45,7 @@ final class BoryaCommands {
 
     static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("boryan").then(registerEntity()).then(summonEntity()).then(grantPoints())
-                .then(lifeCommands())
+                .then(lifeCommands()).then(legacySkillCommands())
                 .then(literal("sethome").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::setHome)))
                 .then(literal("revive").requires(source -> source.hasPermissionLevel(2))
@@ -88,6 +92,67 @@ final class BoryaCommands {
         return literal("grant").requires(source -> source.hasPermissionLevel(2))
                 .then(argument("companion", UuidArgumentType.uuid())
                         .then(argument("points", IntegerArgumentType.integer(1, 4_096)).executes(BoryaCommands::grant)));
+    }
+
+    private static LiteralArgumentBuilder<ServerCommandSource> legacySkillCommands() {
+        var confirm = literal("confirm").then(argument("checksum", StringArgumentType.word())
+                .executes(context -> importLegacySkills(context, StringArgumentType.getString(context, "checksum"))));
+        var target = argument("companion", UuidArgumentType.uuid())
+                .then(argument("available_points", IntegerArgumentType.integer(0))
+                        .executes(context -> importLegacySkills(context, null)).then(confirm));
+        return literal("legacy").requires(source -> source.hasPermissionLevel(2))
+                .then(literal("import").then(target));
+    }
+
+    private static int importLegacySkills(CommandContext<ServerCommandSource> context, String confirmation)
+            throws CommandSyntaxException {
+        var source = context.getSource();
+        var server = source.getServer();
+        var state = state(source);
+        if (state.registry().hasImportedLegacySkills()) {
+            return fail(source, "legacy_already_imported", "This world has already imported its legacy skills.");
+        }
+        UUID target = id(context);
+        var companion = state.registry().find(target).orElse(null);
+        if (companion == null || companion.lives().status() != CompanionLives.Status.ALIVE
+                || companion.skills().ownerId().isEmpty() || companion.skills().availablePoints() != 0
+                || !companion.skills().unlockedSkills().isEmpty()) {
+            return fail(source, "legacy_target", "Choose a living companion with an owner, no points, and no unlocked skills.");
+        }
+        BoryaLegacySkills legacy;
+        try {
+            legacy = BoryaLegacySkills.read(BoryaWorldState.legacySkillsPath(server));
+        } catch (NoSuchFileException error) {
+            return fail(source, "legacy_missing", "Put a saved copy of mcfriend_skills.dat at data/%s in this world.",
+                    BoryaLegacySkills.INPUT_FILE);
+        } catch (IOException | RuntimeException error) {
+            return fail(source, "legacy_invalid", "Could not read the legacy skills copy. Use a valid WorldSkills save.");
+        }
+        int points = IntegerArgumentType.getInteger(context, "available_points");
+        if (points == 0 && legacy.unlocks().isEmpty()) {
+            return fail(source, "legacy_empty", "The copy has no unlocked skills and you entered zero available points.");
+        }
+        UUID owner = companion.skills().ownerId().orElseThrow();
+        String checksum = legacy.confirmation(target, owner, points);
+        if (confirmation == null) {
+            tell(source, "legacy_preview", "%1$s · %2$s · available points to import: %3$s · legacy spent: %4$s",
+                    companion.name(), target.toString(), points, legacy.spentPoints());
+            tell(source, "legacy_owner", "Target owner: %s", owner.toString());
+            tell(source, "legacy_keys", "Matched skills: %1$s. Legacy keys kept for later: %2$s.",
+                    legacy.unlocks().size() - legacy.archivedUnlocks(), legacy.archivedUnlocks());
+            String command = "/boryan legacy import " + target + " " + points + " confirm " + checksum;
+            var suggestion = Text.literal(command).styled(style -> style.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command)));
+            return tell(source, "legacy_confirm", "Review the target and balance, then confirm once: %s", suggestion);
+        }
+        if (!checksum.equals(confirmation)) {
+            return fail(source, "legacy_changed", "The copy, target owner, or balance changed. Preview the import again.");
+        }
+        if (!state.importLegacySkills(server, target, points, legacy.unlocks())) {
+            return fail(source, "legacy_save_failed", "The import could not be saved. See the server log before retrying.");
+        }
+        return tell(source, "legacy_imported", "Saved legacy skills for %1$s · %2$s with %3$s available points.",
+                companion.name(), target.toString(), points);
     }
 
     private static LiteralArgumentBuilder<ServerCommandSource> summonEntity() {
@@ -218,6 +283,9 @@ final class BoryaCommands {
         var skills = companion.skills().unlockedSkills().stream().sorted().map(BoryaCommands::skillName).toList();
         tell(source, "details", "%1$s · %2$s · skill points: %3$s", companion.name(), companion.id().toString(),
                 companion.skills().availablePoints());
+        long experience = companion.experience();
+        long toNext = CompanionRegistry.EXPERIENCE_PER_SKILL_POINT - experience % CompanionRegistry.EXPERIENCE_PER_SKILL_POINT;
+        tell(source, "experience", "Experience: %1$s · XP until next skill point: %2$s", experience, toNext);
         if (!skills.isEmpty()) {
             var joined = Text.empty();
             for (var skill : skills) {
