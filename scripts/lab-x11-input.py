@@ -15,6 +15,7 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--focus', action='store_true', help='Focus the explicit window without input')
     action.add_argument('--key', help='X11 keysym such as K or Escape')
+    action.add_argument('--move', nargs=2, type=int, metavar=('X', 'Y'), help='Move the pointer without clicking')
     action.add_argument('--click', nargs=2, type=int, metavar=('X', 'Y'), help='Snapshot pixel coordinates relative to window')
     action.add_argument('--scroll', nargs=3, type=int, metavar=('X', 'Y', 'NOTCHES'),
                         help='Scroll down with positive notches, up with negative')
@@ -58,14 +59,16 @@ def main():
                 parser.error('keysym not mapped')
             event = xt.XTestFakeKeyEvent
         else:
-            x, y = (args.click or args.scroll)[:2]
+            x, y = (args.move or args.click or args.scroll)[:2]
             def value(label):
                 return int(re.search(rf'{label}:\s*(-?\d+)', info)[1])
             if not (0 <= x < value('Width') and 0 <= y < value('Height')):
-                parser.error('click outside game window')
+                parser.error('coordinates outside game window')
             xt.XTestFakeMotionEvent(connection, -1, x + value('Absolute upper-left X'), y + value('Absolute upper-left Y'), 0)
             x11.XSync(connection, 0)
             time.sleep(0.15)
+            if args.move is not None:
+                return
             event, ident = xt.XTestFakeButtonEvent, 1
         count = 1
         if args.scroll:

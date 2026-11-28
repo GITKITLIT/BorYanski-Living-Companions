@@ -33,7 +33,7 @@ python3 scripts/lab.py start client2
 
 Тестовые команды `fixtures`, `experience`, `load`, `save` посылаются только названному `BoryaLabServer`. Нагрузочный режим использует `NoAI` и проверяет нагрузку множества сущностей. Для нагрузки поведения нужен отдельный сценарий с активным ИИ.
 
-Для X11 используйте `DISPLAY` и `BORYA_LAB_DISPLAY` выделенного Xvfb, его `XAUTHORITY`, затем `xwininfo -root -tree` и `scripts/lab-x11-input.py --window <id> --key k` или `--click <x> <y>`. Координаты берите из свежего игрового PNG. Сценарий исходного экрана запускается в `Borya B01 Test` после открытия навыков на `K`.
+Для X11 используйте `DISPLAY` и `BORYA_LAB_DISPLAY` выделенного Xvfb, его `XAUTHORITY`, затем `xwininfo -root -tree` и `scripts/lab-x11-input.py --window <id> --key k` или `--click <x> <y>`. Координаты берите из свежего игрового PNG. Для элементов, которые зависят от отрисованного наведения, сначала используйте `--move <x> <y>` и проверьте подсказку. Сценарий исходного экрана запускается в `Borya B01 Test` после открытия навыков на `K`.
 
 Тестовые отчёты JUnit хранятся в `tooling-smoke/build/test-results/test/`, GameTest — в `.borya-lab/gametest/report.xml`. `release` создаёт только тестовый JAR в `.borya-lab/artifacts/`. Конфигурация пользовательского `remapJar` появится после утверждения исходного проекта.
 
