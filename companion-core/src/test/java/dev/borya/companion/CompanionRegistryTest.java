@@ -1,0 +1,233 @@
+package dev.borya.companion;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+final class CompanionRegistryTest {
+    private static final String COMBAT = "test:combat";
+    private static final String OVERWORLD = "minecraft:overworld";
+    private static final Map<String, Integer> COSTS = Map.of(COMBAT, 2);
+    private static final CompanionLives.Policy DEFAULT_POLICY = CompanionLives.Policy.nineLives(10);
+
+    @Test
+    void rosterPreservesDistinctIdentitiesAndImportsLegacySkillsOnlyOnce() {
+        var registry = registry();
+        UUID owner = UUID.randomUUID();
+        var first = create(registry, owner);
+        var second = create(registry, owner);
+        assertThrows(IllegalArgumentException.class, () -> create(registry, owner));
+
+        var entity = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertFalse(registry.bindEntity(first.id(), new Companion.Entity(first.id(), OVERWORLD)));
+        assertTrue(registry.bindEntity(first.id(), entity));
+        assertFalse(registry.bindEntity(second.id(), entity));
+        var moved = new Companion.Entity(entity.entityId(), "minecraft:the_nether");
+        assertTrue(registry.bindEntity(first.id(), moved));
+        assertFalse(registry.bindEntity(first.id(), new Companion.Entity(UUID.randomUUID(), OVERWORLD)));
+        registry.grantExperience(first.id(), 24);
+        assertTrue(registry.importLegacySkills(first.id(), 5, Set.of(COMBAT)));
+
+        var restored = restore(registry);
+        assertEquals(registry.snapshot(), restored.snapshot());
+        assertFalse(restored.importLegacySkills(second.id(), 5, Set.of(COMBAT)));
+        var firstState = restored.find(first.id()).orElseThrow();
+        assertEquals(moved, firstState.entity().orElseThrow());
+        assertEquals(24L, firstState.experience());
+        assertEquals(5, firstState.skills().availablePoints());
+        assertEquals(Set.of(COMBAT), firstState.skills().unlockedSkills());
+        assertEquals(second, restored.find(second.id()).orElseThrow());
+
+        var duplicate = new CompanionRegistry.Snapshot(registry.snapshot().version(), List.of(first, first), Map.of(), false);
+        assertThrows(IllegalArgumentException.class, () -> CompanionRegistry.restore(COSTS, DEFAULT_POLICY, 2, duplicate));
+    }
+
+    @Test
+    void eighthRevivalKeepsIdentityAndNinthDeathArchivesIt() {
+        var registry = registry();
+        UUID owner = UUID.randomUUID();
+        UUID id = create(registry, owner).id();
+        registry.grantPoints(id, 5);
+        var entity = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(registry.bindEntity(id, entity));
+
+        for (int deathNumber = 1; deathNumber <= 9; deathNumber++) {
+            long deathTick = deathNumber * 20L;
+            var death = new CompanionLives.Death(entity.entityId(), "test:fall", deathTick);
+            assertTrue(registry.recordDeath(id, death));
+            assertFalse(registry.recordDeath(id, death));
+            var dead = registry.find(id).orElseThrow();
+            assertTrue(dead.entity().isEmpty());
+            assertEquals(9 - deathNumber, dead.lives().remaining());
+            assertEquals(deathNumber, dead.lives().deaths().size());
+            if (deathNumber == 1) {
+                registry = restore(registry);
+            }
+
+            var replacement = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+            assertFalse(registry.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, deathTick + 9));
+            assertFalse(registry.recordRevival(id, entity, CompanionLives.Trigger.AUTOMATIC, deathTick + 10));
+            if (deathNumber < 9) {
+                assertTrue(registry.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, deathTick + 10));
+                assertFalse(registry.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, deathTick + 10));
+                assertFalse(registry.recordDeath(id, death));
+                entity = replacement;
+            } else {
+                assertEquals(CompanionLives.Status.ARCHIVED, dead.lives().status());
+                assertFalse(registry.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, deathTick + 10));
+                assertFalse(registry.recordRevival(id, replacement, CompanionLives.Trigger.ADMIN, deathTick + 10));
+            }
+        }
+        var archived = registry.find(id).orElseThrow();
+        assertEquals(id, archived.id());
+        assertEquals(Optional.of(owner), archived.skills().ownerId());
+        assertEquals(5, archived.skills().availablePoints());
+    }
+
+    @Test
+    void itemRevivalRequiresTheMatchingServerTrigger() {
+        var registry = new CompanionRegistry(COSTS, new CompanionLives.Policy(CompanionLives.Mode.ITEM, 1, 0), 2);
+        UUID id = create(registry, UUID.randomUUID()).id();
+        var entity = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(registry.bindEntity(id, entity));
+        assertTrue(registry.recordDeath(id, new CompanionLives.Death(entity.entityId(), "test:fall", 100)));
+        assertEquals(CompanionLives.Status.WAITING_FOR_ITEM, registry.find(id).orElseThrow().lives().status());
+        var replacement = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertFalse(registry.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, 100));
+        assertFalse(registry.recordRevival(id, replacement, CompanionLives.Trigger.ADMIN, 100));
+        assertTrue(registry.recordRevival(id, replacement, CompanionLives.Trigger.ITEM, 100));
+        assertEquals(1, registry.find(id).orElseThrow().lives().remaining());
+    }
+
+    @Test
+    void administratorCanAdjustTheCountWithoutResettingARecordedDeath() {
+        var registry = registry();
+        UUID id = create(registry, UUID.randomUUID()).id();
+        var shortPolicy = new CompanionLives.Policy(CompanionLives.Mode.LIMITED, 3, 10);
+        assertTrue(registry.setInitialLifePolicy(id, shortPolicy));
+        assertTrue(registry.adjustLivingCount(id, 2, false));
+        assertFalse(registry.adjustLivingCount(id, 2, true));
+        var body = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(registry.bindEntity(id, body));
+        assertTrue(registry.recordDeath(id, new CompanionLives.Death(body.entityId(), "test:fall", 100)));
+        assertFalse(registry.adjustLivingCount(id, 1, true));
+        assertFalse(registry.setInitialLifePolicy(id, DEFAULT_POLICY));
+        assertEquals(List.of(id), registry.awaitingAutomaticRevival());
+
+        var restored = restore(registry);
+        var lives = restored.find(id).orElseThrow().lives();
+        assertFalse(lives.readyToRevive(CompanionLives.Trigger.AUTOMATIC, 109));
+        assertTrue(lives.readyToRevive(CompanionLives.Trigger.AUTOMATIC, 110));
+        var replacement = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(restored.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, 110));
+        assertTrue(restored.adjustLivingCount(id, 1, true));
+        var updated = restored.find(id).orElseThrow().lives();
+        assertEquals(2, updated.remaining());
+        assertEquals(1, updated.deaths().size());
+        assertFalse(restored.setInitialLifePolicy(id, DEFAULT_POLICY));
+    }
+
+    @Test
+    void directoryPagesAndRestoresSelectionOfSameNamedCompanionsByUuid() {
+        var registry = registry();
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        var first = create(registry, alice);
+        var second = create(registry, bob);
+        assertEquals(first.name(), second.name());
+        assertTrue(registry.select(alice, second.id()));
+        assertTrue(registry.select(bob, first.id()));
+        assertFalse(registry.select(alice, UUID.randomUUID()));
+
+        var restored = restore(registry);
+        assertEquals(second.id(), restored.selected(alice).orElseThrow().companionId());
+        assertEquals(first.id(), restored.selected(bob).orElseThrow().companionId());
+        var mine = restored.list(alice, CompanionCard.Filter.MINE, " BORYA ", 0, 1);
+        assertEquals(first.id(), mine.getFirst().companionId());
+        assertFalse(mine.getFirst().selected());
+        var ordered = Stream.of(first.id(), second.id()).sorted().toList();
+        assertEquals(ordered.getLast(), restored.list(alice, CompanionCard.Filter.ALL, "", 1, 1)
+                .getFirst().companionId());
+    }
+
+    @Test
+    void profileUpdatesRequireOwnershipAndUseExplicitUuid() {
+        var registry = registry();
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        var first = create(registry, alice);
+        var second = create(registry, alice);
+        var appearance = new CompanionProfile.Appearance(0xFFEEDD, 0x11AAFF, 0x226611, 0xDD99EE, "A",
+                CompanionProfile.Sex.FEMALE);
+        var profile = new CompanionProfile(appearance, new CompanionProfile.Personality(40, 60, 75, "Prefers caves"));
+        assertThrows(IllegalArgumentException.class, () -> new CompanionProfile.Personality(40, 101, 75, ""));
+        assertThrows(IllegalArgumentException.class, () -> new CompanionProfile.Appearance(0, -1, 0, 0, "",
+                CompanionProfile.Sex.UNSPECIFIED));
+        assertTrue(registry.select(alice, second.id()));
+        assertFalse(registry.updateProfile(bob, first.id(), profile));
+        assertTrue(registry.updateProfile(alice, first.id(), profile));
+
+        var restored = restore(registry);
+        assertEquals(profile, restored.find(first.id()).orElseThrow().profile());
+        assertEquals(second.profile(), restored.find(second.id()).orElseThrow().profile());
+        assertEquals(List.of("A"), restored.list(bob, CompanionCard.Filter.ALL, first.id().toString(), 0, 10)
+                .stream().map(CompanionCard::symbol).toList());
+    }
+
+    @Test
+    void adoptionRequiresTrustAndConsentAndTransferRevokesThePriorOwnersRights() {
+        var registry = registry();
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        UUID id = registry.create(UUID.randomUUID(), alice, Optional.empty(), "Borya").id();
+        assertFalse(registry.offerAdoption(id, alice, 0));
+        for (int tick = 0; tick <= 600; tick += 200) {
+            assertTrue(registry.recordInteraction(id, alice, new CompanionRelationships.Event(
+                    CompanionRelationships.Interaction.HELP, tick)));
+            assertFalse(registry.recordInteraction(id, alice, new CompanionRelationships.Event(
+                    CompanionRelationships.Interaction.GIFT, tick + 1)));
+        }
+        assertEquals(60, registry.relationship(alice, id).orElseThrow().bond().trust());
+        assertEquals(CompanionRelationships.Status.STRANGER, registry.relationship(bob, id).orElseThrow().status());
+        assertTrue(registry.offerAdoption(id, alice, 600));
+        assertFalse(registry.acceptOwnership(bob, id, 610));
+        assertFalse(registry.acceptOwnership(alice, id, 1800));
+        assertTrue(registry.offerAdoption(id, alice, 1800));
+
+        var restored = restore(registry);
+        assertTrue(restored.acceptOwnership(alice, id, 1801));
+        restored.grantPoints(id, 3);
+        assertFalse(restored.offerTransfer(bob, id, bob, 2000));
+        assertTrue(restored.offerTransfer(alice, id, bob, 2000));
+        assertFalse(restored.acceptOwnership(alice, id, 2001));
+        assertTrue(restored.acceptOwnership(bob, id, 2001));
+        assertFalse(restored.acceptOwnership(bob, id, 2002));
+        assertFalse(restored.rename(alice, id, "Old name"));
+        assertTrue(restored.rename(bob, id, "New name"));
+        assertEquals(CompanionSkillRegistry.PurchaseResult.FORBIDDEN, restored.purchase(alice, id, COMBAT));
+        assertEquals(CompanionSkillRegistry.PurchaseResult.PURCHASED, restored.purchase(bob, id, COMBAT));
+        assertEquals(60, restored.relationship(alice, id).orElseThrow().bond().trust());
+        assertEquals(CompanionRelationships.Status.OWNER, restored.relationship(bob, id).orElseThrow().status());
+    }
+
+    private static CompanionRegistry registry() {
+        return new CompanionRegistry(COSTS, DEFAULT_POLICY, 2);
+    }
+
+    private static CompanionRegistry restore(CompanionRegistry registry) {
+        return CompanionRegistry.restore(COSTS, DEFAULT_POLICY, 2, registry.snapshot());
+    }
+
+    private static Companion create(CompanionRegistry registry, UUID owner) {
+        return registry.create(UUID.randomUUID(), owner, Optional.of(owner), "Borya");
+    }
+}

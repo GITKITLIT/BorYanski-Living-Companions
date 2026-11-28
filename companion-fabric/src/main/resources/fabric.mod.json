@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "boryansk",
+  "version": "${version}",
+  "name": "Boryanski Living Companions",
+  "description": "Server-side companion ownership and skill progression for Minecraft 1.21.1.",
+  "environment": "*",
+  "entrypoints": { "main": ["dev.borya.fabric.BoryaFabric"] },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.116.15",
+    "minecraft": "1.21.1",
+    "java": ">=21"
+  },
+  "suggests": { "mcfriend": "*" }
+}

@@ -1,0 +1,126 @@
+package dev.borya.companion.net;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/** Transport for administrator-configured service endpoints. Do not accept addresses from players or models. */
+public final class ProviderHttp implements AutoCloseable {
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+
+    public static URI validateEndpoint(URI endpoint) {
+        if (endpoint.getHost() == null || endpoint.getRawUserInfo() != null || endpoint.getRawQuery() != null
+                || endpoint.getRawFragment() != null || endpoint.getPort() == 0 || endpoint.getPort() > 65_535
+                || !("https".equalsIgnoreCase(endpoint.getScheme())
+                    || ("http".equalsIgnoreCase(endpoint.getScheme()) && isLoopback(endpoint)))) {
+            throw new IllegalArgumentException("Provider endpoint requires HTTPS or a numeric loopback address");
+        }
+        return endpoint;
+    }
+
+    public static boolean isLoopback(URI endpoint) {
+        return "127.0.0.1".equals(endpoint.getHost()) || "[::1]".equals(endpoint.getHost());
+    }
+
+    public HttpResponse<byte[]> post(URI endpoint, Optional<String> bearer, byte[] body, Duration timeout,
+            int maxResponseBytes) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(validateEndpoint(endpoint)).timeout(timeout)
+                .header("Content-Type", "application/json; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        bearer.ifPresent(secret -> {
+            if (secret.isEmpty() || secret.length() > 2_048 || !secret.chars().allMatch(c -> c >= 33 && c <= 126)) {
+                throw new IllegalArgumentException("Invalid provider credential format");
+            }
+            request.header("Authorization", "Bearer " + secret);
+        });
+        var pending = client.sendAsync(request.build(), response ->
+                response.statusCode() >= 200 && response.statusCode() < 300
+                        ? new LimitedBody(maxResponseBytes) : HttpResponse.BodySubscribers.replacing(new byte[0]));
+        try {
+            return pending.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException error) {
+            throw new HttpTimeoutException("Provider request timed out");
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof IOException failure) {
+                throw failure;
+            }
+            throw new IOException("Provider request failed");
+        } finally {
+            if (!pending.isDone()) {
+                pending.cancel(true);
+            }
+        }
+    }
+
+    @Override
+    public void close() {
+        client.shutdownNow();
+    }
+
+    public static final class ResponseTooLarge extends IOException {
+        private ResponseTooLarge() {
+            super("Provider response exceeds its byte limit");
+        }
+    }
+
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final int limit;
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> body = new CompletableFuture<>();
+        private Flow.Subscription subscription;
+
+        private LimitedBody(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public CompletableFuture<byte[]> getBody() {
+            return body;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(1);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            for (var buffer : buffers) {
+                if (buffer.remaining() > limit - bytes.size()) {
+                    subscription.cancel();
+                    body.completeExceptionally(new ResponseTooLarge());
+                    return;
+                }
+                var chunk = new byte[buffer.remaining()];
+                buffer.get(chunk);
+                bytes.writeBytes(chunk);
+            }
+            subscription.request(1);
+        }
+
+        @Override
+        public void onError(Throwable error) {
+            body.completeExceptionally(error);
+        }
+
+        @Override
+        public void onComplete() {
+            body.complete(bytes.toByteArray());
+        }
+    }
+}

@@ -1,0 +1,85 @@
+package dev.borya.fabric;
+
+import dev.borya.companion.Companion;
+import dev.borya.companion.CompanionLives;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Identifier;
+
+public final class BoryaFabric implements ModInitializer {
+    private static final Identifier BORYA = Identifier.of("mcfriend", "borya");
+
+    @Override
+    public void onInitialize() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> BoryaCommands.register(dispatcher));
+        ServerEntityEvents.ENTITY_LOAD.register(BoryaFabric::onEntityLoad);
+        ServerLivingEntityEvents.AFTER_DEATH.register(BoryaFabric::onDeath);
+        ServerTickEvents.END_SERVER_TICK.register(BoryaRevival::tick);
+    }
+
+    static boolean isBorya(Entity entity) {
+        return entity instanceof LivingEntity && BORYA.equals(Registries.ENTITY_TYPE.getId(entity.getType()));
+    }
+
+    static EntityType<?> originalType() {
+        return Registries.ENTITY_TYPE.containsId(BORYA) ? Registries.ENTITY_TYPE.get(BORYA) : null;
+    }
+
+    static Companion.Entity binding(Entity entity, ServerWorld world) {
+        return new Companion.Entity(entity.getUuid(), world.getRegistryKey().getValue().toString());
+    }
+
+    private static void onDeath(LivingEntity entity, DamageSource damage) {
+        if (!isBorya(entity) || !(entity.getWorld() instanceof ServerWorld world)) {
+            return;
+        }
+        var state = BoryaWorldState.get(world.getServer()).orElse(null);
+        if (state == null) {
+            return;
+        }
+        var companion = state.registry().findByEntity(entity.getUuid()).orElse(null);
+        if (companion == null) {
+            return;
+        }
+        String cause = damage.getName();
+        if (cause.isBlank() || cause.length() > 128) {
+            cause = "unknown";
+        }
+        var previousDeaths = companion.lives().deaths();
+        long tick = world.getServer().getOverworld().getTime();
+        if (tick < 0 || (!previousDeaths.isEmpty() && tick < previousDeaths.getLast().worldTick())) {
+            return;
+        }
+        if (state.registry().recordDeath(companion.id(), new CompanionLives.Death(entity.getUuid(), cause, tick))) {
+            var updated = state.registry().find(companion.id()).orElseThrow();
+            if (updated.lives().status() != CompanionLives.Status.ARCHIVED) {
+                state.setRevivalPlan(companion.id(), new BoryaRevival.Plan(entity.getUuid(),
+                        java.util.Optional.of(BoryaRevival.Site.in(world, entity.getBlockPos())), java.util.Optional.empty()));
+            }
+            state.markDirty();
+        }
+    }
+
+    private static void onEntityLoad(Entity entity, ServerWorld world) {
+        if (!isBorya(entity) || !entity.isAlive()) {
+            return;
+        }
+        BoryaWorldState.get(world.getServer()).ifPresent(state -> state.registry().findByEntity(entity.getUuid())
+                .ifPresent(companion -> {
+                    var current = binding(entity, world);
+                    var previous = companion.entity().orElseThrow();
+                    if (!current.equals(previous) && state.registry().bindEntity(companion.id(), current)) {
+                        state.markDirty();
+                    }
+                }));
+    }
+}
