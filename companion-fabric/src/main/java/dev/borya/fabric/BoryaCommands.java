@@ -356,8 +356,7 @@ final class BoryaCommands {
     }
 
     private static Companion owned(BoryaWorldState state, UUID actor, UUID id) throws CommandSyntaxException {
-        return state.registry().find(id).filter(companion -> companion.skills().ownerId().equals(Optional.of(actor)))
-                .orElseThrow(NO_ACCESS::create);
+        return BoryaSkillMenu.owned(state.registry(), actor, id).orElseThrow(NO_ACCESS::create);
     }
 
     private static BoryaWorldState state(ServerCommandSource source) throws CommandSyntaxException {

@@ -21,7 +21,7 @@ dependencies {
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
-compileJava.options.encoding = 'UTF-8'
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 test { useJUnitPlatform() }
 
 processResources {
@@ -30,6 +30,13 @@ processResources {
 }
 
 loom {
+    splitEnvironmentSourceSets()
+    mods {
+        boryansk {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
     runs {
         client { runDir '../.borya-lab/companion-fabric-client' }
         server { runDir '../.borya-lab/companion-fabric-server' }

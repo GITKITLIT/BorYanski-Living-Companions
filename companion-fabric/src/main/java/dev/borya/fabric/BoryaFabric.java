@@ -20,6 +20,7 @@ public final class BoryaFabric implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        BoryaSkillMenu.register();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> BoryaCommands.register(dispatcher));
         ServerEntityEvents.ENTITY_LOAD.register(BoryaFabric::onEntityLoad);
         ServerLivingEntityEvents.AFTER_DEATH.register(BoryaFabric::onDeath);
