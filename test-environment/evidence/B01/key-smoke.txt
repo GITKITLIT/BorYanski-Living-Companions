@@ -1,0 +1,1 @@
+F10 AI pause false => true => false. K opened Borya skills; AI pause state remained false.

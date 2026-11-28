@@ -1,0 +1,14 @@
+{
+  "clients": [
+    {
+      "client": "BoryaTest2",
+      "player": "BoryaTest2",
+      "default": true
+    },
+    {
+      "client": "BoryaTest1",
+      "player": "BoryaTest1",
+      "default": false
+    }
+  ]
+}

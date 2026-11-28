@@ -1,0 +1,6 @@
+.gradle/
+build/
+.borya-lab/
+__pycache__/
+
+/original/*.jar

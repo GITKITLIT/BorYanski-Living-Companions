@@ -1,0 +1,37 @@
+{
+  "minecraft": "1.21.1",
+  "fabricLoader": "0.20.1",
+  "fabricApi": "0.116.15+1.21.1",
+  "junit": {
+    "tests": 1,
+    "failures": 0
+  },
+  "gameTest": {
+    "tests": 1,
+    "failures": 0,
+    "test": "boryagametests.canchangeandobservetestworld"
+  },
+  "fixtureJarSha256": "2eb78f0a71f88ed67ca04b7813ea90580a31ddc8e4d899d6e0473e5233cf57a9",
+  "bridgeUnauthenticatedHttp": 401,
+  "restart": {
+    "companionUuidPreserved": true,
+    "combatLevel": 3,
+    "combatPoints": 3,
+    "combatExperience": 0
+  },
+  "loadSmoke": {
+    "fixtures": 4,
+    "aiEnabled": false,
+    "connectedPlayers": 0,
+    "tickQuery": [
+      "The game is running normally",
+      "Target tick rate: 20.0 per second.\nAverage time per tick: 3.7ms (Target: 50.0ms)",
+      "Percentiles: P50: 0.5ms P95: 33.9ms P99: 78.3ms, sample: 100"
+    ]
+  },
+  "mcpFabricE2E": {
+    "tests": 1,
+    "failures": 0,
+    "test": "original Borya skills screen is open in a real lab client"
+  }
+}

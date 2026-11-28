@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "borya_tooling_smoke",
+  "version": "0.1.0",
+  "name": "Borya Tooling Smoke Fixture",
+  "environment": "*",
+  "entrypoints": {"fabric-gametest": ["dev.borya.smoke.BoryaGameTests"]},
+  "depends": {"minecraft": "1.21.1", "java": ">=21", "fabric-gametest-api-v1": "*", "fabricloader": ">=0.20.1"}
+}
