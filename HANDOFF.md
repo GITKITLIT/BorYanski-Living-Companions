@@ -1,6 +1,6 @@
 # Продолжение работы
 
-Рабочая копия находится в `Borya-Living-Companions/`. Начните с `PROGRESS.md`, `ROADMAP.md` → B01.1, затем следуйте `docs/AUTOMATION.md`. Оригинал в `original/mcfriend-1.0.0.jar` хранится локально и исключён из Git. Тестовый Gradle-проект `tooling-smoke` независим от оригинала.
+Рабочая копия находится в `Borya-Living-Companions/`. Начните с [README_FIRST.md](README_FIRST.md), затем сверьте `PROGRESS.md`, `ROADMAP.md` → B01.1 и `docs/AUTOMATION.md`. Оригинал в `original/mcfriend-1.0.0.jar` хранится локально и исключён из Git. Тестовый Gradle-проект `tooling-smoke` независим от оригинала.
 
 1. Репозиторий проекта и ветка для продолжения работы доступны в GitHub. Приватность и право записи подтверждены. [BorYanski-Living-Companions, `main`](https://github.com/GITKITLIT/BorYanski-Living-Companions/tree/main).
 2. Для серверной приёмки запустите два изолированных Minecraft-профиля с авторизованными сеансами и подключите к `127.0.0.1:25565`. Повторите проверку B01/B02 на сервере и LAN. Продолжайте на Linux. Windows-MCP отложен до отдельной кроссплатформенной проверки.

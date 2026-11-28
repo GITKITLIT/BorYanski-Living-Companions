@@ -1,5 +1,7 @@
 # Borya: Living Companions
 
+Впервые в проекте? Начните с [README_FIRST.md](README_FIRST.md).
+
 Разработка мода-компаньона для Minecraft 1.21.1 на Fabric. Текущий этап B01 посвящён стенду и аудиту исходной версии. Основные требования находятся в [ROADMAP.md](ROADMAP.md).
 
 - [Инструменты](docs/TOOLING.md) и [настройка MCP](docs/MCP_SETUP.md)

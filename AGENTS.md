@@ -1,5 +1,7 @@
 # Borya: Living Companions
 
+Первым делом прочитай [README_FIRST.md](README_FIRST.md) целиком, включая последние записи. Перед завершением работы или передачей задачи допиши свою запись в конец этого файла. Сохраняй начало и предыдущие записи.
+
 Работай по `ROADMAP.md`. Выбирай один незаблокированный срез, веди доказательства в `PROGRESS.md` и обновляй `HANDOFF.md`. Перед изменениями сверяй `ARCHITECTURE.md` и ограничения исходного JAR. `tooling-smoke` — отдельный тестовый мод.
 
 Подключай Skills из `.agents/skills/` по `SKILLS.md`. Любое изменение GUI, HUD, текстуры, модели, уведомления или диалога проходит `borya-visual-testing`. B02 проходит `borya-fabric-development`, `borya-multiplayer-testing`, `borya-persistence` и проверку прав. `borya-roadmap-manager` используется при смене этапа.
