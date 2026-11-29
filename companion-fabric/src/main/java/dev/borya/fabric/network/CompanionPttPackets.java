@@ -22,6 +22,8 @@ public final class CompanionPttPackets {
 
     public record Target(UUID companion, String name) {}
 
+    public static final int CHUNK_BYTES = 8 * 1024;
+
     public record State(UUID attempt, Optional<Target> target) implements CustomPayload {
         public static final Id<State> ID = new Id<>(Identifier.of("boryansk", "ptt_state_v1"));
         public static final PacketCodec<RegistryByteBuf, State> CODEC = PacketCodec.of((packet, buf) -> {
@@ -48,5 +50,37 @@ public final class CompanionPttPackets {
 
         @Override
         public Id<Finish> getId() { return ID; }
+    }
+    public record AudioInput(UUID attempt, byte[] samples, boolean last) implements CustomPayload {
+        public static final Id<AudioInput> ID = new Id<>(Identifier.of("boryansk", "ptt_audio_v1"));
+        public static final PacketCodec<RegistryByteBuf, AudioInput> CODEC = PacketCodec.of((packet, buf) -> {
+            buf.writeUuid(packet.attempt());
+            buf.writeByteArray(packet.samples());
+            buf.writeBoolean(packet.last());
+        }, buf -> new AudioInput(buf.readUuid(), buf.readByteArray(CHUNK_BYTES), buf.readBoolean()));
+
+        public AudioInput {
+            if (samples.length == 0 || samples.length > CHUNK_BYTES || samples.length % 2 != 0) {
+                throw new IllegalArgumentException("Invalid PCM packet");
+            }
+        }
+
+        @Override
+        public Id<AudioInput> getId() { return ID; }
+    }
+
+    public enum TranscriptStatus { OK, NO_SPEECH, UNAVAILABLE, CONSENT_REQUIRED }
+
+    public record Transcript(UUID attempt, TranscriptStatus status, String text) implements CustomPayload {
+        public static final Id<Transcript> ID = new Id<>(Identifier.of("boryansk", "ptt_transcript_v1"));
+        public static final PacketCodec<RegistryByteBuf, Transcript> CODEC = PacketCodec.of((packet, buf) -> {
+            buf.writeUuid(packet.attempt());
+            buf.writeEnumConstant(packet.status());
+            buf.writeString(packet.text(), SttProvider.MAX_TEXT_LENGTH);
+        }, buf -> new Transcript(buf.readUuid(), buf.readEnumConstant(TranscriptStatus.class),
+                buf.readString(SttProvider.MAX_TEXT_LENGTH)));
+
+        @Override
+        public Id<Transcript> getId() { return ID; }
     }
 }

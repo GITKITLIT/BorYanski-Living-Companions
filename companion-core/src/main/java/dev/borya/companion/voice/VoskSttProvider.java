@@ -14,6 +14,8 @@ public final class VoskSttProvider implements SttProvider {
 
     private final ProviderHttp http;
     private final URI endpoint;
+    private final Duration timeout;
+    private final boolean closeHttp;
 
     public VoskSttProvider(int port) {
         if (port < 1 || port > 65_535) {
@@ -21,6 +23,18 @@ public final class VoskSttProvider implements SttProvider {
         }
         endpoint = URI.create("http://127.0.0.1:" + port + "/transcribe");
         http = new ProviderHttp(ProxySelector.of(null));
+        timeout = TIMEOUT;
+        closeHttp = true;
+    }
+
+    public VoskSttProvider(ProviderHttp http, URI endpoint, Duration timeout) {
+        this.http = http;
+        this.endpoint = ProviderHttp.validateEndpoint(endpoint);
+        if (!ProviderHttp.isLoopback(endpoint) || !"http".equals(endpoint.getScheme())) {
+            throw new IllegalArgumentException("Vosk requires HTTP loopback");
+        }
+        this.timeout = timeout;
+        closeHttp = false;
     }
 
     @Override
@@ -28,7 +42,7 @@ public final class VoskSttProvider implements SttProvider {
         if (pcm.length == 0 || pcm.length > MAX_CLIP_BYTES || pcm.length % 2 != 0) {
             throw new IllegalArgumentException("Invalid PCM16 clip length");
         }
-        var response = http.postLocalPcm(endpoint, pcm, TIMEOUT, MAX_RESPONSE_BYTES);
+        var response = http.postLocalPcm(endpoint, pcm, timeout, MAX_RESPONSE_BYTES);
         if (response.statusCode() != 200) {
             throw new IOException("Local recognizer returned HTTP " + response.statusCode());
         }
@@ -41,6 +55,8 @@ public final class VoskSttProvider implements SttProvider {
 
     @Override
     public void close() {
-        http.close();
+        if (closeHttp) {
+            http.close();
+        }
     }
 }

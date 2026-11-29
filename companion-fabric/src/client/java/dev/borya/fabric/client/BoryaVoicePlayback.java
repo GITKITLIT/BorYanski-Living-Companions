@@ -88,7 +88,7 @@ final class BoryaVoicePlayback {
             this.request = request;
             this.connection = connection;
             thinking = Text.translatable("chat.boryansk.thinking",
-                    CompanionDialoguePackets.speakerLabel(request.name(), request.companion()));
+                    CompanionDialoguePackets.speakerLabel(request.name()));
         }
 
         void cancel() {
@@ -257,11 +257,11 @@ final class BoryaVoicePlayback {
 
     private void enqueue(MinecraftClient client, Audio packet) {
         var turn = find(client, packet.turn(), packet.companion());
-        if (turn == null || turn.gate == null || turn.stopAudio || gameVolume <= 0) {
+        if (turn == null || turn.gate == null || gameVolume <= 0) {
             return;
         }
         if (packet.meow() == CompanionVoicePackets.SPEECH) {
-            if (turn.speechReceived || turn.gate.outcome() != Outcome.WAITING) {
+            if (turn.stopAudio || turn.speechReceived || turn.gate.outcome() != Outcome.WAITING) {
                 return;
             }
             turn.speechReceived = true;
@@ -297,8 +297,10 @@ final class BoryaVoicePlayback {
         }
         turn.shown = true;
         turn.prepared = null;
-        client.inGameHud.getChatHud().addMessage(CompanionDialoguePackets.caption(
-                turn.request.name(), turn.request.companion(), turn.caption.reply()));
+        if (!turn.caption.reply().isBlank()) {
+            client.inGameHud.getChatHud().addMessage(CompanionDialoguePackets.caption(
+                    turn.request.name(), turn.caption.reply()));
+        }
         if (METRICS) {
             long now = System.nanoTime();
             LOGGER.info("Borya dialogue caption turn={} companion={} reason={} sinceReadyMs={} captionLagMs={}",
@@ -308,7 +310,7 @@ final class BoryaVoicePlayback {
     }
 
     private boolean canPlay(Turn turn, boolean speech) {
-        if (turn.connection.closed || !turn.live || turn.stopAudio || gameVolume <= 0) {
+        if (turn.connection.closed || !turn.live || speech && turn.stopAudio || gameVolume <= 0) {
             return false;
         }
         if (speech) {

@@ -49,6 +49,14 @@ public final class ProviderHttp implements AutoCloseable {
         return "127.0.0.1".equals(endpoint.getHost()) || "[::1]".equals(endpoint.getHost());
     }
 
+    public static boolean isElevenLabsHost(String host) {
+        return host != null && switch (host) {
+            case "api.elevenlabs.io", "api.us.elevenlabs.io", "api.eu.residency.elevenlabs.io",
+                    "api.in.residency.elevenlabs.io", "api.sg.residency.elevenlabs.io" -> true;
+            default -> false;
+        };
+    }
+
     public HttpResponse<byte[]> post(URI endpoint, Optional<String> bearer, byte[] body, Duration timeout,
             int maxResponseBytes) throws IOException, InterruptedException {
         bearer.ifPresent(ProviderHttp::validateCredential);
@@ -61,7 +69,7 @@ public final class ProviderHttp implements AutoCloseable {
             int maxResponseBytes) throws IOException, InterruptedException {
         validateEndpoint(endpoint);
         validateCredential(apiKey);
-        if ((!isLoopback(endpoint) && !"api.elevenlabs.io".equals(endpoint.getHost()))
+        if ((!isLoopback(endpoint) && !isElevenLabsHost(endpoint.getHost()))
                 || !endpoint.getRawPath().matches("/v1/text-to-speech/[A-Za-z0-9_-]{1,64}")) {
             throw new IllegalArgumentException("Invalid ElevenLabs endpoint");
         }
@@ -78,6 +86,26 @@ public final class ProviderHttp implements AutoCloseable {
                 .header("Content-Type", "application/octet-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
         return send(request, timeout, maxResponseBytes);
+    }
+
+    public HttpResponse<byte[]> postMultipart(URI endpoint, String bearer, String boundary, byte[] body,
+            Duration timeout, int maxResponseBytes) throws IOException, InterruptedException {
+        validateCredential(bearer);
+        var request = HttpRequest.newBuilder(validateEndpoint(endpoint)).timeout(timeout)
+                .header("Authorization", "Bearer " + bearer)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+        return send(request, timeout, maxResponseBytes);
+    }
+
+    public HttpResponse<byte[]> get(URI endpoint, Optional<String> key, boolean elevenLabs,
+            Duration timeout, int maxResponseBytes) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(validateEndpoint(endpoint)).timeout(timeout).GET();
+        key.ifPresent(secret -> {
+            validateCredential(secret);
+            request.header(elevenLabs ? "xi-api-key" : "Authorization", elevenLabs ? secret : "Bearer " + secret);
+        });
+        return send(request.build(), timeout, maxResponseBytes);
     }
 
     private static void validateCredential(String secret) {

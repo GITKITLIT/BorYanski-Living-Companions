@@ -1,12 +1,13 @@
 package dev.borya.fabric.client;
 
 import dev.borya.companion.voice.SttProvider;
-import dev.borya.companion.voice.VoskSttProvider;
+import dev.borya.fabric.network.CompanionPttPackets;
+import dev.borya.fabric.network.CompanionPttPackets.AudioInput;
+import dev.borya.fabric.network.CompanionPttPackets.Transcript;
 import dev.borya.fabric.network.CompanionPttPackets.Finish;
 import dev.borya.fabric.network.CompanionPttPackets.Start;
 import dev.borya.fabric.network.CompanionPttPackets.State;
 import dev.borya.fabric.network.CompanionPttPackets.Target;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.UUID;
@@ -24,12 +25,11 @@ import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.text.Text;
-import org.slf4j.LoggerFactory;
 
 final class BoryaPttClient {
     private static final long START_TIMEOUT = Duration.ofSeconds(3).toNanos();
     private static final long OPEN_TIMEOUT = Duration.ofSeconds(2).toNanos();
-    private static final boolean METRICS = Boolean.getBoolean("borya.stt.metrics");
+    private static final long TRANSCRIPT_TIMEOUT = Duration.ofSeconds(35).toNanos();
 
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(1), job -> {
@@ -60,6 +60,8 @@ final class BoryaPttClient {
             fail(client, attempt, down ? "unavailable" : null);
         } else if (attempt.phase == Phase.OPENING && expired(attempt.openRequested, OPEN_TIMEOUT)) {
             fail(client, attempt, "microphone_unavailable");
+        } else if (attempt.sentAt != 0 && attempt.review == null && expired(attempt.sentAt, TRANSCRIPT_TIMEOUT)) {
+            fail(client, attempt, "recognizer_unavailable");
         } else if (!down && attempt.input == Input.HELD && attempt.phase != Phase.ADDRESSING) {
             attempt.input = Input.RELEASED;
             if (attempt.phase != Phase.OPENING) {
@@ -69,7 +71,8 @@ final class BoryaPttClient {
     }
 
     private void start(MinecraftClient client) {
-        if (!ClientPlayNetworking.canSend(Start.ID) || !ClientPlayNetworking.canSend(Finish.ID)) {
+        if (!ClientPlayNetworking.canSend(Start.ID) || !ClientPlayNetworking.canSend(Finish.ID)
+                || !ClientPlayNetworking.canSend(AudioInput.ID)) {
             notify(client, "unavailable");
             return;
         }
@@ -91,14 +94,14 @@ final class BoryaPttClient {
             attempt.phase = Phase.OPENING;
             attempt.openRequested = System.nanoTime();
             try {
-                attempt.task = worker.submit(() -> recognize(client, attempt));
+                attempt.task = worker.submit(() -> capture(client, attempt));
             } catch (RejectedExecutionException failure) {
                 fail(client, attempt, "unavailable");
             }
         }
     }
 
-    private void recognize(MinecraftClient client, Attempt attempt) {
+    private void capture(MinecraftClient client, Attempt attempt) {
         byte[] buffer = new byte[SttProvider.MAX_CLIP_BYTES];
         try {
             int length;
@@ -123,31 +126,43 @@ final class BoryaPttClient {
                 return;
             }
             byte[] audio = Arrays.copyOf(buffer, length);
-            Arrays.fill(buffer, (byte) 0);
-            long started = System.nanoTime();
-            try (var provider = new VoskSttProvider(port())) {
-                String text = provider.transcribe(audio);
-                if (METRICS) {
-                    LoggerFactory.getLogger("boryansk").info("Borya STT clipMs={} recognitionMs={} speech={}",
-                            length / (SttProvider.SAMPLE_RATE * 2 / 1000),
-                            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), !text.isEmpty());
-                }
-                client.execute(() -> recognized(client, attempt, text));
-            } finally {
-                Arrays.fill(audio, (byte) 0);
-            }
-        } catch (IOException | IllegalArgumentException failure) {
-            client.execute(() -> fail(client, attempt, "recognizer_unavailable"));
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
+            client.execute(() -> sendAudio(client, attempt, audio));
         } finally {
             Arrays.fill(buffer, (byte) 0);
         }
     }
 
-    private static int port() {
-        String value = System.getenv("BORYA_STT_VOSK_PORT");
-        return value == null ? VoskSttProvider.DEFAULT_PORT : Integer.parseInt(value);
+    private void sendAudio(MinecraftClient client, Attempt attempt, byte[] audio) {
+        try {
+            if (active != attempt || !current(client, attempt) || !ClientPlayNetworking.canSend(AudioInput.ID)) {
+                return;
+            }
+            for (int offset = 0; offset < audio.length; offset += CompanionPttPackets.CHUNK_BYTES) {
+                int end = Math.min(audio.length, offset + CompanionPttPackets.CHUNK_BYTES);
+                ClientPlayNetworking.send(new AudioInput(attempt.id, Arrays.copyOfRange(audio, offset, end),
+                        end == audio.length));
+            }
+            attempt.sentAt = System.nanoTime();
+        } finally {
+            Arrays.fill(audio, (byte) 0);
+        }
+    }
+
+    void accept(MinecraftClient client, Transcript transcript) {
+        var attempt = active;
+        if (attempt == null || !attempt.id.equals(transcript.attempt())) {
+            return;
+        }
+        switch (transcript.status()) {
+            case OK -> {
+                if (attempt.sentAt != 0 && attempt.review == null) {
+                    recognized(client, attempt, transcript.text());
+                }
+            }
+            case NO_SPEECH -> fail(client, attempt, "no_speech");
+            case UNAVAILABLE -> fail(client, attempt, "recognizer_unavailable");
+            case CONSENT_REQUIRED -> fail(client, attempt, "consent_required");
+        }
     }
 
     private void phase(Attempt attempt, Phase next) {
@@ -213,7 +228,7 @@ final class BoryaPttClient {
         if (attempt == null || attempt.target == null || attempt.review != null || !current(client, attempt)) {
             return;
         }
-        var line = text(attempt.phase.key, shortId(attempt.target.companion()));
+        var line = text(attempt.phase.key, attempt.target.name());
         var font = client.textRenderer;
         int x = (context.getScaledWindowWidth() - font.getWidth(line)) / 2;
         int y = context.getScaledWindowHeight() - 76;
@@ -226,9 +241,7 @@ final class BoryaPttClient {
         return Text.translatable("ptt.boryansk." + key, args);
     }
 
-    static String shortId(UUID id) {
-        return id.toString().substring(28);
-    }
+
 
     private static boolean usable(MinecraftClient client) {
         return client.player != null && client.world != null && client.getNetworkHandler() != null
@@ -275,6 +288,7 @@ final class BoryaPttClient {
         final ClientWorld world;
         final long created = System.nanoTime();
         volatile Input input = Input.HELD;
+        long sentAt;
         Phase phase = Phase.ADDRESSING;
         long openRequested;
         Target target;

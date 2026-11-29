@@ -5,23 +5,18 @@ import java.util.UUID;
 import net.minecraft.network.RegistryByteBuf;
 import net.minecraft.network.codec.PacketCodec;
 import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
 public final class CompanionDialoguePackets {
     private CompanionDialoguePackets() {}
 
-    public static Text speakerLabel(String name, UUID companion) {
-        String id = companion.toString();
-        return Text.literal(name).append(Text.literal(" · " + id.substring(id.length() - 8))
-                .formatted(Formatting.GRAY)
-                .styled(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Text.literal(id)))));
+    public static Text speakerLabel(String name) {
+        return Text.literal(name);
     }
 
-    public static Text caption(String name, UUID companion, String reply) {
-        return Text.translatable("chat.boryansk.reply", speakerLabel(name, companion), reply);
+    public static Text caption(String name, String reply) {
+        return Text.translatable("chat.boryansk.reply", speakerLabel(name), reply);
     }
 
     public record Thinking(UUID turn, UUID companion, String name) implements CustomPayload {

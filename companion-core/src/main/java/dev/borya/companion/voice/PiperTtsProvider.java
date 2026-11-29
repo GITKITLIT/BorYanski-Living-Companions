@@ -15,9 +15,15 @@ public final class PiperTtsProvider implements TtsProvider {
     private final ProviderHttp http;
     private final String id;
     private final URI endpoint;
+    private final Duration timeout;
 
     public PiperTtsProvider(ProviderHttp http, String id, URI endpoint) {
+        this(http, id, endpoint, Duration.ofSeconds(5));
+    }
+
+    public PiperTtsProvider(ProviderHttp http, String id, URI endpoint, Duration timeout) {
         this.http = Objects.requireNonNull(http, "http");
+        this.timeout = Objects.requireNonNull(timeout, "timeout");
         if (!id.matches("[a-z0-9_-]{1,48}") || !ProviderHttp.isLoopback(ProviderHttp.validateEndpoint(endpoint))
                 || !"/synthesize".equals(endpoint.getRawPath())) {
             throw new IllegalArgumentException("Piper requires an approved numeric loopback /synthesize endpoint");
@@ -47,7 +53,7 @@ public final class PiperTtsProvider implements TtsProvider {
         payload.addProperty("length_scale", 1.0 / voice.speed());
         voice.speaker().ifPresent(speaker -> payload.addProperty("speaker_id", speaker));
         var response = http.post(endpoint, Optional.empty(), payload.toString().getBytes(StandardCharsets.UTF_8),
-                Duration.ofSeconds(5), PcmAudio.MAX_WAVE_BYTES);
+                timeout, PcmAudio.MAX_WAVE_BYTES);
         if (response.statusCode() != 200) {
             throw new IOException("Piper did not return audio");
         }

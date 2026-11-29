@@ -141,6 +141,14 @@ public final class CompanionDialogue {
 
     /** Call on the server thread after readiness. The current handle can be finished at most once. */
     public synchronized Optional<Turn> finish(UUID playerId, UUID handleId, ActionGate gate) {
+        return finish(playerId, handleId, gate, true);
+    }
+
+    public synchronized Optional<Turn> finishModelReply(UUID playerId, UUID handleId) {
+        return finish(playerId, handleId, (conversation, intent) -> false, false);
+    }
+
+    private Optional<Turn> finish(UUID playerId, UUID handleId, ActionGate gate, boolean allowFallback) {
         Objects.requireNonNull(gate, "gate");
         var active = pending.get(handleId);
         if (active == null || !active.conversation().playerId().equals(playerId) || !active.response().isDone()) {
@@ -155,6 +163,10 @@ public final class CompanionDialogue {
             return Optional.empty();
         }
         var completion = active.response().getNow(null);
+        if (!allowFallback && (completion.profileId().isEmpty()
+                || decode(completion.reply().text()).filter(proposal -> proposal.intent() == Intent.TALK).isEmpty())) {
+            return Optional.empty();
+        }
         var proposal = completion.profileId().isEmpty()
                 ? fallback(active, completion.reply().text())
                 : decode(completion.reply().text()).orElseGet(() -> fallback(active, simpleReply(active.language())));

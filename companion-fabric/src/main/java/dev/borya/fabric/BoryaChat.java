@@ -18,13 +18,13 @@ import dev.borya.companion.ai.AiRouter;
 import dev.borya.companion.ai.ChatAddress;
 import dev.borya.companion.ai.CompanionDialogue;
 import dev.borya.companion.ai.CompanionDialogue.Conversation;
-import dev.borya.companion.ai.OpenAiCompatibleProvider;
-import dev.borya.companion.ai.OpenAiCompatibleProvider.TokenLimit;
 import dev.borya.companion.net.ProviderHttp;
+import dev.borya.fabric.network.CompanionCloudConsent;
+import dev.borya.fabric.network.CompanionPttPackets.AudioInput;
+import dev.borya.fabric.network.CompanionPttPackets.Transcript;
 import dev.borya.fabric.network.CompanionPttPackets.Finish;
 import dev.borya.fabric.network.CompanionPttPackets.Start;
 import dev.borya.fabric.network.CompanionPttPackets.State;
-import java.net.URI;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -46,11 +46,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 final class BoryaChat implements AutoCloseable {
-    private static final Logger LOGGER = LoggerFactory.getLogger(BoryaChat.class);
     private static final Map<MinecraftServer, BoryaChat> SERVERS = new HashMap<>();
     private static final int RANGE = 32;
     private static final int MAX_ANSWERS = 3;
@@ -58,35 +55,64 @@ final class BoryaChat implements AutoCloseable {
     private static final long COOLDOWN = Duration.ofSeconds(2).toNanos();
 
     private final ProviderHttp http = new ProviderHttp();
-    private final AiRouter router = new AiRouter(4, 24, profiles(http));
+    private final AiRouter router = new AiRouter(4, 24, List.of());
     private final CompanionDialogue dialogue;
     private final BoryaVoice voice;
     private final BoryaPtt ptt = new BoryaPtt();
     private final Set<UUID> voiceCloudConsent = new HashSet<>();
+    private final Set<UUID> sttCloudConsent = new HashSet<>();
     private final Set<UUID> cloudConsent = new HashSet<>();
     private final Map<UUID, Long> lastRequest = new HashMap<>();
+
+    private final BoryaCloudConfig config = new BoryaCloudConfig();
+    private BoryaCloudConfig.Settings settings;
 
     private BoryaChat(BoryaWorldState state) {
         voice = new BoryaVoice(state, http);
         dialogue = new CompanionDialogue(state::registry, router, Map.of());
+        apply(config.load());
+    }
+
+    private void apply(BoryaCloudConfig.Settings updated) {
+        settings = updated;
+        router.configure(BoryaApiProviders.dialogue(http, updated.stages().get(BoryaCloudConfig.Stage.LLM)));
+        ptt.configure(BoryaApiProviders.recognition(http, updated.stages().get(BoryaCloudConfig.Stage.STT)));
+        voice.configure(updated.stages().get(BoryaCloudConfig.Stage.TTS));
     }
 
     static void register() {
         BoryaVoice.register();
+        PayloadTypeRegistry.playC2S().register(CompanionCloudConsent.ID, CompanionCloudConsent.CODEC);
+        PayloadTypeRegistry.playS2C().register(CompanionCloudConsent.ID, CompanionCloudConsent.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(CompanionCloudConsent.ID, (packet, context) -> {
+            var service = SERVERS.get(context.server());
+            if (service != null) {
+                service.updateConsent(context.player(), packet.mask());
+            }
+        });
         PayloadTypeRegistry.playC2S().register(Start.ID, Start.CODEC);
         PayloadTypeRegistry.playS2C().register(State.ID, State.CODEC);
         PayloadTypeRegistry.playC2S().register(Finish.ID, Finish.CODEC);
+        PayloadTypeRegistry.playC2S().register(AudioInput.ID, AudioInput.CODEC);
+        PayloadTypeRegistry.playS2C().register(Transcript.ID, Transcript.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(AudioInput.ID, (packet, context) -> {
+            var service = SERVERS.get(context.server());
+            if (service != null) {
+                service.ptt.audio(context.player(), packet);
+            }
+        });
         ServerPlayNetworking.registerGlobalReceiver(Start.ID, (packet, context) -> {
             var service = SERVERS.get(context.server());
             if (service != null) {
-                service.ptt.start(context.player(), packet.attempt());
+                service.ptt.start(context.player(), packet.attempt(),
+                        service.sttCloudConsent.contains(context.player().getUuid()));
             }
         });
         ServerPlayNetworking.registerGlobalReceiver(Finish.ID, (packet, context) -> {
             var service = SERVERS.get(context.server());
             var player = context.player();
             if (service != null) {
-                service.ptt.finish(player, packet).ifPresent(target -> service.talkTo(player, target, packet.text(), false));
+                service.ptt.finish(player, packet).ifPresent(target -> service.talkTo(player, target, packet.text(), true));
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -108,12 +134,13 @@ final class BoryaChat implements AutoCloseable {
             var service = SERVERS.get(server);
             if (service != null) {
                 var id = handler.player.getUuid();
+                service.sttCloudConsent.remove(id);
                 service.cloudConsent.remove(id);
                 service.voiceCloudConsent.remove(id);
                 service.voice.cancel(id, false);
                 service.dialogue.cancel(id);
                 service.lastRequest.remove(id);
-                service.ptt.cancel(handler.player, false);
+                service.ptt.disconnect(handler.player);
             }
         });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
@@ -132,32 +159,90 @@ final class BoryaChat implements AutoCloseable {
         });
     }
 
-    private static List<AiRouter.Profile> profiles(ProviderHttp http) {
-        String endpoint = System.getenv("BORYA_AI_ENDPOINT");
-        String model = System.getenv("BORYA_AI_MODEL");
-        if (endpoint == null && model == null) {
-            return List.of();
+    private void updateConsent(ServerPlayerEntity player, int mask) {
+        if (mask < CompanionCloudConsent.READ || mask > 7) {
+            return;
         }
-        try {
-            if (endpoint == null || model == null) {
-                throw new IllegalArgumentException("Incomplete provider settings");
+        var id = player.getUuid();
+        if (mask != CompanionCloudConsent.READ) {
+            if ((mask & CompanionCloudConsent.STT) != 0) {
+                sttCloudConsent.add(id);
+            } else if (sttCloudConsent.remove(id)) {
+                ptt.cancel(player, true);
             }
-            URI address = ProviderHttp.validateEndpoint(URI.create(endpoint));
-            if (!ProviderHttp.isLoopback(address) && !Boolean.parseBoolean(System.getenv("BORYA_AI_ALLOW_CLOUD"))) {
-                LOGGER.warn("Borya dialogue cloud provider is disabled by server settings");
-                return List.of();
+            if ((mask & CompanionCloudConsent.LLM) != 0) {
+                cloudConsent.add(id);
+            } else if (cloudConsent.remove(id)) {
+                dialogue.cancel(id);
+                voice.cancel(id, true);
             }
-            String tokenField = System.getenv("BORYA_AI_TOKEN_FIELD");
-            var tokenLimit = "max_completion_tokens".equals(tokenField)
-                    ? TokenLimit.COMPLETION_TOKENS : TokenLimit.LEGACY_TOKENS;
-            var provider = new OpenAiCompatibleProvider(http, "server-chat", address, model,
-                    () -> Optional.ofNullable(System.getenv("BORYA_AI_API_KEY")).filter(key -> !key.isBlank()),
-                    Duration.ofSeconds(12), tokenLimit);
-            return List.of(new AiRouter.Profile(provider, 4, 30));
-        } catch (IllegalArgumentException error) {
-            LOGGER.warn("Invalid Borya dialogue provider configuration. Offline replies will be used.");
-            return List.of();
+            if ((mask & CompanionCloudConsent.TTS) != 0) {
+                voiceCloudConsent.add(id);
+            } else if (voiceCloudConsent.remove(id)) {
+                voice.cancelAudio(id);
+            }
         }
+        if (ServerPlayNetworking.canSend(player, CompanionCloudConsent.ID)) {
+            int actual = (sttCloudConsent.contains(id) ? CompanionCloudConsent.STT : 0)
+                    | (cloudConsent.contains(id) ? CompanionCloudConsent.LLM : 0)
+                    | (voiceCloudConsent.contains(id) ? CompanionCloudConsent.TTS : 0);
+            ServerPlayNetworking.send(player, new CompanionCloudConsent(actual));
+        }
+    }
+
+    static BoryaChat integratedHost(MinecraftServer server, UUID actor) {
+        if (!server.isOnThread() || server.isDedicated()) {
+            return null;
+        }
+        var player = server.getPlayerManager().getPlayer(actor);
+        return player != null && server.isHost(player.getGameProfile()) ? SERVERS.get(server) : null;
+    }
+
+    BoryaCloudConfig.Settings publicSettings() {
+        return settings.publicView();
+    }
+
+    BoryaCloudConfig.Profile savedProfile(BoryaCloudConfig.Stage stage, boolean local) {
+        var current = settings.stages().get(stage);
+        return local ? current.local() : current.cloud();
+    }
+
+    void saveSettings(BoryaCloudConfig.Settings expected, BoryaCloudConfig.Settings draft,
+            BoryaCloudConfig.Stage editedStage, boolean local, boolean clearKey, String newKey) throws java.io.IOException {
+        if (!publicSettings().equals(expected)) {
+            throw new IllegalStateException("Stale API settings");
+        }
+        var merged = new java.util.EnumMap<BoryaCloudConfig.Stage, BoryaCloudConfig.StageSettings>(
+                BoryaCloudConfig.Stage.class);
+        draft.stages().forEach((stage, entry) -> merged.put(stage, new BoryaCloudConfig.StageSettings(entry.mode(),
+                preserveKey(stage, false, entry.cloud(), editedStage, local, clearKey, newKey),
+                preserveKey(stage, true, entry.local(), editedStage, local, clearKey, newKey))));
+        var next = new BoryaCloudConfig.Settings(merged);
+        config.save(next);
+        apply(next);
+    }
+
+    private BoryaCloudConfig.Profile preserveKey(BoryaCloudConfig.Stage stage, boolean local,
+            BoryaCloudConfig.Profile profile, BoryaCloudConfig.Stage editedStage, boolean editedLocal,
+            boolean clearKey, String newKey) {
+        if (stage == editedStage && local == editedLocal && (clearKey || !newKey.isEmpty())) {
+            return profile.withSecret(clearKey ? "" : newKey);
+        }
+        var old = savedProfile(stage, local);
+        return old.provider() == profile.provider() && old.endpoint().equals(profile.endpoint())
+                ? profile.withSecret(old.secret()) : profile;
+    }
+
+    private final dev.borya.companion.net.ProviderJobs adminJobs =
+            new dev.borya.companion.net.ProviderJobs("borya-api-admin", 1, 2);
+    private final BoryaApiProviders.CallLimit adminRate = new BoryaApiProviders.CallLimit(12);
+
+    <T> CompletableFuture<T> adminJob(BoryaCloudConfig.Profile profile, BoryaCloudAdministration.NetworkCall<T> call) {
+        if (!adminRate.accept()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("API diagnostics rate limit"));
+        }
+        return adminJobs.submit(() -> call.execute(http), null, null, profile.timeout().plusSeconds(1))
+                .thenApply(java.util.Objects::requireNonNull);
     }
 
     private void onChat(ServerPlayerEntity player, String line) {
@@ -228,9 +313,9 @@ final class BoryaChat implements AutoCloseable {
                     voice.cancelTurn(turn.id());
                     return;
                 }
-                dialogue.finish(playerId, turn.id(), (conversation, intent) -> false).ifPresentOrElse(
+                dialogue.finishModelReply(playerId, turn.id()).ifPresentOrElse(
                         reply -> voice.reply(server, turn.id(), language, line, reply.replyLine(),
-                                allowCloud && voiceCloudConsent.contains(playerId)), () -> voice.cancelTurn(turn.id()));
+                                allowCloud && voiceCloudConsent.contains(playerId)), () -> voice.offline(server, turn.id()));
             }));
         }
         if (!started) {
@@ -293,8 +378,11 @@ final class BoryaChat implements AutoCloseable {
         }
         if (allowed) {
             service.cloudConsent.add(player.getUuid());
+            service.sttCloudConsent.add(player.getUuid());
         } else {
             service.cloudConsent.remove(player.getUuid());
+            service.sttCloudConsent.remove(player.getUuid());
+            service.ptt.cancel(player, true);
             service.dialogue.cancel(player.getUuid());
         }
         tell(player, allowed ? "cloud_on" : "cloud_off");
@@ -315,10 +403,6 @@ final class BoryaChat implements AutoCloseable {
             String name = ChatAddress.normalize(card.name());
             if (name.startsWith(prefix)) {
                 builder.suggest(escapeName(card.name()));
-            }
-            if (card.companionId().toString().startsWith(prefix)
-                    && cards.stream().filter(other -> ChatAddress.normalize(other.name()).equals(name)).count() > 1) {
-                builder.suggest(card.companionId().toString(), Text.literal(card.name()));
             }
         }
         return builder.buildFuture();
@@ -408,6 +492,8 @@ final class BoryaChat implements AutoCloseable {
 
     @Override
     public void close() {
+        adminJobs.close();
+        ptt.close();
         voice.close();
         router.close();
         http.close();

@@ -19,7 +19,6 @@ import dev.borya.fabric.network.CompanionDialoguePackets.Resolution;
 import dev.borya.fabric.network.CompanionDialoguePackets.Thinking;
 import dev.borya.fabric.network.CompanionVoicePackets.Audio;
 import dev.borya.fabric.network.CompanionVoicePackets.Source;
-import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,7 +32,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -48,9 +46,10 @@ final class BoryaVoice implements AutoCloseable {
     private static final long PLAYBACK_LIFETIME = Duration.ofSeconds(9).toNanos();
     private static final Set<String> GREETINGS = Set.of("привет", "здравствуй", "здравствуйте", "hello", "hi", "hey");
     private final BoryaWorldState state;
-    private final SpeechService speech;
-    private final List<Voice> voices;
-    private final boolean cloudEnabled;
+    private final ProviderHttp http;
+    private SpeechService speech;
+    private List<Voice> voices = List.of();
+    private boolean cloudEnabled;
     private final boolean enabled = !"false".equalsIgnoreCase(System.getenv("BORYA_VOICE_ENABLED"));
     private final Map<UUID, Active> playing = new HashMap<>();
     private final Map<UUID, Long> lastMeow = new HashMap<>();
@@ -68,6 +67,7 @@ final class BoryaVoice implements AutoCloseable {
         long expiresAt;
         long speechDeadline;
         boolean textReady;
+        boolean meowed;
 
         Active(UUID turn, ServerPlayerEntity player, Companion speaker, UUID selection, long acceptedAt,
                 Runnable discardText, boolean synchronizedClient) {
@@ -85,42 +85,49 @@ final class BoryaVoice implements AutoCloseable {
 
     BoryaVoice(BoryaWorldState state, ProviderHttp http) {
         this.state = state;
+        this.http = http;
+    }
+
+    void configure(BoryaCloudConfig.StageSettings settings) {
         var providers = new ArrayList<TtsProvider>();
         var preferred = new ArrayList<Voice>();
-        String cloudKey = System.getenv("BORYA_TTS_ELEVEN_API_KEY");
-        if (enabled && Boolean.parseBoolean(System.getenv("BORYA_TTS_ELEVEN_ENABLED"))
-                && cloudKey != null && !cloudKey.isBlank()) {
-            try {
-                var budget = new CharacterBudget(FabricLoader.getInstance().getConfigDir().resolve("borya-tts-budget"),
-                        Integer.parseInt(System.getenv().getOrDefault("BORYA_TTS_ELEVEN_CHAR_LIMIT", "0")));
-                var provider = new ElevenLabsTtsProvider(http, cloudKey, budget);
-                String voice = System.getenv().getOrDefault("BORYA_TTS_ELEVEN_VOICE", "");
-                preferred.add(new Voice(provider.id(), voice, Language.RU, OptionalInt.empty(), 1));
-                preferred.add(new Voice(provider.id(), voice, Language.EN, OptionalInt.empty(), 1));
-                providers.add(provider);
-            } catch (IllegalArgumentException invalidConfig) {
-                preferred.clear();
-                LOGGER.warn("ElevenLabs is disabled because Borya voice configuration is incomplete");
+        boolean cloudReady = false;
+        for (var profile : settings.ordered()) {
+            boolean cloud = profile == settings.cloud();
+            if (!enabled || !BoryaApiProviders.available(profile, cloud) || profile.voice().isEmpty()) {
+                continue;
             }
+            var budget = new CharacterBudget(BoryaCloudConfig.ledger(BoryaCloudConfig.Stage.TTS, !cloud),
+                    profile.monthlyLimit());
+            TtsProvider adapter = cloud
+                    ? new ElevenLabsTtsProvider(http, profile.uri(), BoryaApiProviders.key(profile).orElseThrow(),
+                            budget, profile.model(), profile.language(), profile.timeout())
+                    : new PiperTtsProvider(http, "piper", profile.uri(), profile.timeout());
+            var rate = new BoryaApiProviders.CallLimit(profile.ratePerMinute());
+            providers.add(new TtsProvider() {
+                @Override public String id() { return adapter.id(); }
+                @Override public dev.borya.companion.ai.AiProvider.Scope scope() { return adapter.scope(); }
+                @Override public dev.borya.companion.voice.PcmAudio synthesize(Voice voice, String text)
+                        throws java.io.IOException, InterruptedException {
+                    if (!rate.accept() || !cloud && !budget.reserve(text.length())) {
+                        throw new java.io.IOException("TTS limit reached");
+                    }
+                    return adapter.synthesize(voice, text);
+                }
+            });
+            preferred.add(new Voice(adapter.id(), cloud ? profile.voice() : profile.model(),
+                    Language.RU, OptionalInt.empty(), cloud ? 1 : 1.07));
+            preferred.add(new Voice(adapter.id(), profile.voice(), Language.EN, OptionalInt.empty(), cloud ? 1 : 1.07));
+            cloudReady |= cloud;
         }
-        cloudEnabled = !providers.isEmpty();
-        if (enabled) {
-            try {
-                var piper = new PiperTtsProvider(http, "piper", URI.create(System.getenv().getOrDefault(
-                        "BORYA_TTS_PIPER_ENDPOINT", "http://127.0.0.1:5000/synthesize")));
-                var ru = new Voice(piper.id(), System.getenv().getOrDefault("BORYA_TTS_PIPER_RU", "ru_RU-dmitri-medium"),
-                        Language.RU, OptionalInt.empty(), 1.07);
-                var en = new Voice(piper.id(), System.getenv().getOrDefault("BORYA_TTS_PIPER_EN", "en_US-joe-medium"),
-                        Language.EN, OptionalInt.empty(), 1.07);
-                preferred.add(ru);
-                preferred.add(en);
-                providers.add(piper);
-            } catch (IllegalArgumentException invalidConfig) {
-                LOGGER.warn("Piper is disabled because Borya voice configuration is invalid");
-            }
+        var next = new SpeechService(1, 3, providers);
+        if (speech != null) {
+            playing.values().stream().filter(active -> active.pending != null).forEach(BoryaVoice::stopSpeech);
+            speech.close();
         }
+        speech = next;
         voices = List.copyOf(preferred);
-        speech = new SpeechService(1, 3, providers);
+        cloudEnabled = cloudReady;
     }
 
     static void register() {
@@ -159,7 +166,7 @@ final class BoryaVoice implements AutoCloseable {
         var companion = active.speaker;
         if (!active.synchronizedClient) {
             playing.remove(turn);
-            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), companion.id(), reply), false);
+            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), reply), false);
             return;
         }
         var prefs = state.voice(companion.id());
@@ -176,11 +183,8 @@ final class BoryaVoice implements AutoCloseable {
                     turn, companion.id(), TimeUnit.NANOSECONDS.toMillis(now - active.acceptedAt),
                     synthesize);
         }
-        if (enabled && prefs.meow() && prefs.volume() > 0 && eligibleMeow(companion.id(), addressed, now)) {
-            lastMeow.put(companion.id(), now);
-            int variant = player.getRandom().nextInt(CompanionVoicePackets.MEOW_VARIANTS);
-            ServerPlayNetworking.send(player, new Audio(turn, companion.id(), prefs.volume(),
-                    variant, soundSource(server, player, companion), new byte[0]));
+        if (!synthesize || eligibleMeow(companion.id(), addressed, now)) {
+            meow(server, active);
         }
         if (!synthesize) {
             return;
@@ -202,8 +206,40 @@ final class BoryaVoice implements AutoCloseable {
                         utterance.audio().orElseThrow().samples()));
             } else {
                 resolve(active, true);
+                meow(server, active);
             }
         }));
+    }
+
+    void offline(MinecraftServer server, UUID turn) {
+        var active = playing.get(turn);
+        if (active == null || !valid(server, active)) {
+            return;
+        }
+        if (!active.synchronizedClient) {
+            playing.remove(turn);
+            return;
+        }
+        active.textReady = true;
+        active.expiresAt = System.nanoTime() + PLAYBACK_LIFETIME;
+        ServerPlayNetworking.send(active.player, new Caption(turn, active.speaker.id(), "", 0, false));
+        meow(server, active);
+    }
+
+    private void meow(MinecraftServer server, Active active) {
+        var prefs = state.voice(active.speaker.id());
+        if (active.meowed || !enabled || !prefs.meow() || prefs.volume() == 0) {
+            return;
+        }
+        active.meowed = true;
+        lastMeow.put(active.speaker.id(), System.nanoTime());
+        var player = active.player;
+        var source = soundSource(server, player, active.speaker);
+        int variant = player.getRandom().nextInt(CompanionVoicePackets.MEOW_VARIANTS);
+        ServerPlayNetworking.send(player, new Audio(active.turn, active.speaker.id(), prefs.volume(),
+                variant, source, new byte[0]));
+        source.ifPresent(position -> active.world.spawnParticles(player, net.minecraft.particle.ParticleTypes.NOTE,
+                false, position.x(), position.y() + 0.35, position.z(), 1, 0, 0, 0, 0));
     }
 
     private static String normalize(String caption) {
@@ -244,6 +280,7 @@ final class BoryaVoice implements AutoCloseable {
                 cancel(active, true);
             } else if (active.pending != null && now - active.speechDeadline >= 0) {
                 stopSpeech(active);
+                meow(server, active);
             }
         }
         if (lastMeow.size() > BoryaWorldState.MAX_REGISTERED) {

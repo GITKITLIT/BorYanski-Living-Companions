@@ -16,17 +16,33 @@ public final class ElevenLabsTtsProvider implements TtsProvider {
     private final URI origin;
     private final String key;
     private final CharacterBudget budget;
+    private final String model;
+    private final String language;
+    private final Duration timeout;
 
     public ElevenLabsTtsProvider(ProviderHttp http, String key, CharacterBudget budget) {
         this(http, API, key, budget);
     }
 
     ElevenLabsTtsProvider(ProviderHttp http, URI origin, String key, CharacterBudget budget) {
+        this(http, origin, key, budget, "eleven_multilingual_v2", Duration.ofSeconds(3));
+    }
+
+    public ElevenLabsTtsProvider(ProviderHttp http, URI origin, String key, CharacterBudget budget,
+            String model, Duration timeout) {
+        this(http, origin, key, budget, model, "", timeout);
+    }
+
+    public ElevenLabsTtsProvider(ProviderHttp http, URI origin, String key, CharacterBudget budget,
+            String model, String language, Duration timeout) {
         this.http = Objects.requireNonNull(http);
         this.origin = ProviderHttp.validateEndpoint(origin);
         this.key = Objects.requireNonNull(key);
         this.budget = Objects.requireNonNull(budget);
-        if (!origin.equals(API) && !ProviderHttp.isLoopback(origin)) {
+        this.model = Objects.requireNonNull(model);
+        this.language = Objects.requireNonNull(language);
+        this.timeout = Objects.requireNonNull(timeout);
+        if (!ProviderHttp.isElevenLabsHost(origin.getHost()) && !ProviderHttp.isLoopback(origin)) {
             throw new IllegalArgumentException("Unexpected ElevenLabs server");
         }
     }
@@ -51,10 +67,13 @@ public final class ElevenLabsTtsProvider implements TtsProvider {
         }
         var envelope = new JsonObject();
         envelope.addProperty("text", text);
-        envelope.addProperty("model_id", "eleven_multilingual_v2");
+        envelope.addProperty("model_id", model);
+        if (!language.isEmpty()) {
+            envelope.addProperty("language_code", language);
+        }
         var endpoint = origin.resolve("/v1/text-to-speech/" + voice.model());
         var response = http.postElevenLabs(endpoint, key, envelope.toString().getBytes(StandardCharsets.UTF_8),
-                Duration.ofSeconds(3), CatVoice.SAMPLE_RATE * Short.BYTES * 12);
+                timeout, CatVoice.SAMPLE_RATE * Short.BYTES * 12);
         if (response.statusCode() != 200) {
             throw new IOException("ElevenLabs did not return audio");
         }

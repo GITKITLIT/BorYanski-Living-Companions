@@ -6,7 +6,9 @@ import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogReply;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionProfilePackets;
+import dev.borya.fabric.network.CompanionCloudConsent;
 import dev.borya.fabric.network.CompanionPttPackets.State;
+import dev.borya.fabric.network.CompanionPttPackets.Transcript;
 import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
 import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
 import java.util.Optional;
@@ -40,8 +42,17 @@ public final class BoryaClient implements ClientModInitializer {
                 "key.boryansk.hud", GLFW.GLFW_KEY_J, "key.categories.boryansk"));
         var pushToTalk = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.boryansk.ptt", GLFW.GLFW_KEY_V, "key.categories.boryansk"));
+        var openApi = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.boryansk.api", GLFW.GLFW_KEY_F8, "key.categories.boryansk"));
+        ClientPlayNetworking.registerGlobalReceiver(CompanionCloudConsent.ID, (packet, context) -> {
+            if (context.client().currentScreen instanceof BoryaApiScreen screen) {
+                screen.acceptConsent(packet.mask());
+            }
+        });
         var ptt = new BoryaPttClient();
         ClientPlayNetworking.registerGlobalReceiver(State.ID, (state, context) -> ptt.accept(context.client(), state));
+        ClientPlayNetworking.registerGlobalReceiver(Transcript.ID,
+                (packet, context) -> ptt.accept(context.client(), packet));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> ptt.disconnected(client, handler)));
         ClientLifecycleEvents.CLIENT_STOPPING.register(ptt::close);
         HudRenderCallback.EVENT.register((context, ticks) -> ptt.render(MinecraftClient.getInstance(), context));
@@ -75,6 +86,11 @@ public final class BoryaClient implements ClientModInitializer {
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ptt.tick(client, pushToTalk);
+            while (openApi.wasPressed()) {
+                if (client.player != null && client.currentScreen == null) {
+                    BoryaApiScreen.open(null);
+                }
+            }
             hud.tick(client);
             var screen = client.currentScreen;
             if (screen != null && screen.getClass().getName().equals(ORIGINAL_SKILLS_SCREEN)
