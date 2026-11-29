@@ -11,6 +11,7 @@ import dev.borya.fabric.network.CompanionProfilePackets.ProfileView;
 import dev.borya.fabric.network.CompanionProfilePackets.Reply;
 import dev.borya.fabric.network.CompanionProfilePackets.Request;
 import dev.borya.fabric.network.CompanionProfilePackets.Result;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Optional;
@@ -65,7 +66,6 @@ final class BoryaProfileScreen extends Screen {
     private boolean conflicted;
     private CompanionProfile submitted;
     private Text feedback;
-    private Preset preset = Preset.KIND;
     private Sex sex;
     private String symbol;
     private String prompt;
@@ -128,7 +128,6 @@ final class BoryaProfileScreen extends Screen {
                 setAppearance(CompanionProfile.defaults().appearance());
             } else {
                 setPersonality(CompanionProfile.defaults().personality());
-                preset = Preset.KIND;
             }
             clearAndInit();
         }).dimensions(editorLeft, footerY, buttonWidth, 20).build());
@@ -179,24 +178,46 @@ final class BoryaProfileScreen extends Screen {
     }
 
     private void addPersonality() {
-        addDrawableChild(CyclingButtonWidget.<Preset>builder(value -> label("preset." + key(value)))
-                .values(Preset.values()).initially(preset).build(editorLeft, top + 58, editorWidth, 20, label("preset"),
+        var matching = matchingPreset();
+        var preset = addDrawableChild(CyclingButtonWidget.<Preset>builder(value -> label("preset." + key(value)))
+                .values(Preset.values()).initially(matching.orElse(Preset.KIND))
+                .build(editorLeft, top + 58, editorWidth, 20, label("preset"),
                         (button, value) -> {
-                            preset = value;
                             var traits = value.personality();
                             kindness = traits.kindness();
                             courage = traits.courage();
                             curiosity = traits.curiosity();
                             clearAndInit();
                         }));
-        addTrait("kindness", top + 80, kindness, value -> kindness = value);
-        addTrait("courage", top + 101, courage, value -> courage = value);
-        addTrait("curiosity", top + 122, curiosity, value -> curiosity = value);
+        showMatchingPreset(preset);
+        addTrait("kindness", top + 80, kindness, value -> {
+            kindness = value;
+            showMatchingPreset(preset);
+        });
+        addTrait("courage", top + 101, courage, value -> {
+            courage = value;
+            showMatchingPreset(preset);
+        });
+        addTrait("curiosity", top + 122, curiosity, value -> {
+            curiosity = value;
+            showMatchingPreset(preset);
+        });
         var promptField = addDrawableChild(new EditBoxWidget(textRenderer, editorLeft, top + 154, editorWidth, 30,
                 label("prompt_hint"), label("prompt")));
         promptField.setMaxLength(CompanionProfilePackets.MAX_PROMPT_LENGTH);
         promptField.setText(prompt);
         promptField.setChangeListener(value -> prompt = value);
+    }
+
+    private Optional<Preset> matchingPreset() {
+        return Arrays.stream(Preset.values()).filter(value -> {
+            var traits = value.personality();
+            return kindness == traits.kindness() && courage == traits.courage() && curiosity == traits.curiosity();
+        }).findFirst();
+    }
+
+    private void showMatchingPreset(CyclingButtonWidget<Preset> button) {
+        matchingPreset().ifPresentOrElse(button::setValue, () -> button.setMessage(label("preset.custom")));
     }
 
     private void addTrait(String key, int y, int initial, IntConsumer changed) {
