@@ -1,0 +1,14 @@
+{
+  "source": "Existing singleplayer B01.1 NBT copied into synthetic fixtures. Mode flags exercise formatting only.",
+  "checks": {
+    "purchase_persisted/lan": "purchase_persisted",
+    "purchase_persisted/dedicated": "purchase_persisted",
+    "no_persisted_change/lan": "no_persisted_change",
+    "no_persisted_change/dedicated": "no_persisted_change",
+    "unexpected_progress/lan": "unexpected_progress",
+    "unexpected_progress/dedicated": "unexpected_progress",
+    "wrong_path": "Borya lab: [Errno 2] No such file or directory: '.borya-lab/review-purchase/missing/mcfriend_skills.dat'",
+    "already_unlocked": "Borya lab: Use a baseline where the combat skill is still locked",
+    "corrupt": "Borya lab: Not a gzipped file (b'in')"
+  }
+}

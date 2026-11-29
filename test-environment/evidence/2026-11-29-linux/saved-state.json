@@ -1,0 +1,32 @@
+{
+  "selected": "14ee8d05-0aea-48c7-b2d9-b6dd69d413eb",
+  "unlocked_by_twin": [
+    "mining"
+  ],
+  "unlocked_by_legacy": [
+    "combat"
+  ],
+  "legacy_input_sha256": "98f7f958acc00b8055f071d49e30a903fecad282b430b8226bab136224ae76e3",
+  "legacy_input_unchanged": true,
+  "legacy_applied": true,
+  "released": {
+    "ownerId": null,
+    "availablePoints": 2,
+    "status": "ARCHIVED"
+  },
+  "stopped": true,
+  "removed": {
+    "record_present": false,
+    "physical_removal_markers": 1
+  },
+  "favorite": [
+    "bdefca6e-a231-4e24-a9f9-0241e985e3df"
+  ],
+  "revival": {
+    "companion_id": "fb9b64ef-0271-45b2-a8cf-74917bddd9aa",
+    "entity_before": "2c4781f9-fd50-415a-938f-d26522925b73",
+    "entity_after": "2443cba9-3dd1-3857-882a-1701286b71f5",
+    "status": "ALIVE",
+    "remaining": 10
+  }
+}

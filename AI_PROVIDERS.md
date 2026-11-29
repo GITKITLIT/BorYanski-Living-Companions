@@ -1,5 +1,7 @@
 # Провайдеры диалога B07–B09
 
+В прогоне от 29 ноября 2026 года прошли четыре теста `AiServicesTest` для локального ответа, HTTP-адаптера на loopback, отказов и приватной истории. Игровой вход в диалог и экран диагностики ещё не подключены. Проверки с внешними провайдерами остаются открытыми. [Матрица игрового прогона](PLAYTEST.md)
+
 `OpenAiCompatibleProvider` принимает полный URL Chat Completions, модель, лимит времени и источник учётных данных. Профиль выбирает поле `max_completion_tokens` или `max_tokens` по контракту модели. Локальный Ollama можно подключить к `http://127.0.0.1:11434/v1/chat/completions` с именем установленной локальной модели. Для OpenAI используется `https://api.openai.com/v1/chat/completions` с ключом из серверного хранилища секретов. [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat) · [Совместимость Ollama](https://docs.ollama.com/api/openai-compatibility)
 
 ## Правила подключения
