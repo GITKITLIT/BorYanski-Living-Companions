@@ -26,3 +26,7 @@
 ## Стенд
 
 Linux, JDK 21, Minecraft 1.21.1, Fabric API 0.116.15+1.21.1 и исходный `original/mcfriend-1.0.0.jar`. Соберите `./gradlew :companion-core:build :companion-fabric:build` и запустите `companion-offline-server` с двумя изолированными клиентами. [Инструкция](docs/AUTOMATION.md#два-тестовых-клиента-без-онлайн-сессии)
+
+## B13, звук
+
+Рабочая ветка `codex/b13-borya-voice` от `6a6080c`. Установите [JAR B13](releases/0.2.0-alpha.3-b13/README.md) и [Piper с закреплёнными русской и английской моделями](TTS_PROVIDERS.md). Управление ведётся через `/boryan voice <UUID>`. Для отладки времени от субтитров до начала воспроизведения запускайте клиент с `-Dborya.voice.metrics=true`. Запись содержит UUID реплики и Бори, тип клипа и задержку. [Матрица, записи и ограничения стенда](test-environment/evidence/2026-11-29-b13-voice/README.md)

@@ -1,0 +1,1 @@
+Piper paused with a caption already delivered. Speech muted before Piper resumed. Client speech event count 8 -> 8.

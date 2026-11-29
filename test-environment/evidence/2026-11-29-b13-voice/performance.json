@@ -1,0 +1,156 @@
+{
+  "baseline": {
+    "client_a_frame": {
+      "samples": 62,
+      "p95_ms": 238.63
+    },
+    "client_b_frame": {
+      "samples": 61,
+      "p95_ms": 249.0
+    },
+    "server_tick": {
+      "samples": 201,
+      "p95_ms": 53.85
+    },
+    "peak_RSS_MiB": {
+      "a": 1094.6,
+      "b": 1071.4,
+      "server": 727.9,
+      "piper": 0.0,
+      "sum": 2864.6
+    },
+    "speech_ms": {
+      "samples": [],
+      "median": null,
+      "p95": null
+    }
+  },
+  "disabled": {
+    "client_a_frame": {
+      "samples": 69,
+      "p95_ms": 212.43
+    },
+    "client_b_frame": {
+      "samples": 65,
+      "p95_ms": 217.78
+    },
+    "server_tick": {
+      "samples": 202,
+      "p95_ms": 53.72
+    },
+    "peak_RSS_MiB": {
+      "a": 1059.4,
+      "b": 1126.3,
+      "server": 665.9,
+      "piper": 0.0,
+      "sum": 2845.2
+    },
+    "speech_ms": {
+      "samples": [],
+      "median": null,
+      "p95": null
+    }
+  },
+  "local": {
+    "client_a_frame": {
+      "samples": 65,
+      "p95_ms": 221.21
+    },
+    "client_b_frame": {
+      "samples": 60,
+      "p95_ms": 272.83
+    },
+    "server_tick": {
+      "samples": 201,
+      "p95_ms": 53.29
+    },
+    "peak_RSS_MiB": {
+      "a": 1110.6,
+      "b": 1069.9,
+      "server": 674.9,
+      "piper": 217.2,
+      "sum": 3066.4
+    },
+    "speech_ms": {
+      "samples": [
+        [
+          "a",
+          295
+        ],
+        [
+          "a",
+          460
+        ],
+        [
+          "a",
+          519
+        ],
+        [
+          "a",
+          543
+        ]
+      ],
+      "median": 489.5,
+      "p95": 543
+    }
+  },
+  "stress": {
+    "client_a_frame": {
+      "samples": 63,
+      "p95_ms": 236.85
+    },
+    "client_b_frame": {
+      "samples": 62,
+      "p95_ms": 259.0
+    },
+    "server_tick": {
+      "samples": 201,
+      "p95_ms": 53.82
+    },
+    "peak_RSS_MiB": {
+      "a": 1113.6,
+      "b": 1107.0,
+      "server": 675.6,
+      "piper": 217.5,
+      "sum": 3098.9
+    },
+    "speech_ms": {
+      "samples": [
+        [
+          "a",
+          690
+        ],
+        [
+          "a",
+          863
+        ],
+        [
+          "a",
+          248
+        ],
+        [
+          "a",
+          921
+        ],
+        [
+          "b",
+          341
+        ],
+        [
+          "b",
+          566
+        ],
+        [
+          "b",
+          870
+        ],
+        [
+          "b",
+          506
+        ]
+      ],
+      "median": 628.0,
+      "p95": 921
+    }
+  }
+}

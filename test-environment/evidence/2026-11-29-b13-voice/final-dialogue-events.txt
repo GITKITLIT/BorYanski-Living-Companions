@@ -1,0 +1,4 @@
+[17:40:03] [Render thread/INFO]: [System] [CHAT] <Twin Borya · caf6bf62> I'm here. I can only give simple replies right now.
+[17:40:04] [borya-audio/INFO]: Borya voice active turn=90b2ddae-14f2-4efb-a7ec-5d372e6566eb companion=a1587c35-b64b-479c-9c12-f04acaf6bf62 meow=-1 sinceCaptionMs=540
+[17:40:07] [Render thread/INFO]: [System] [CHAT] <Twin Borya · caf6bf62> Я рядом. Сейчас могу отвечать только простыми репликами.
+[17:40:08] [borya-audio/INFO]: Borya voice active turn=4001bbeb-1854-4a92-b0ac-c3cbd18b557f companion=a1587c35-b64b-479c-9c12-f04acaf6bf62 meow=-1 sinceCaptionMs=909

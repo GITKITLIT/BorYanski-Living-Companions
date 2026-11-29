@@ -1,0 +1,3 @@
+no consent: stub requests=0, Piper PCM=51080 bytes at 16000 Hz
+stub returned HTTP 429: stub requests=1, Piper PCM=50044 bytes at 16000 Hz
+budget exhausted: stub requests=1, Piper PCM=51080 bytes at 16000 Hz

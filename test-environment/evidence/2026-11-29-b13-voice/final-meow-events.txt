@@ -1,0 +1,2 @@
+[17:40:57] [borya-audio/INFO]: Borya voice active turn=f5adb906-20f7-4486-bf92-c261e4ffc264 companion=f4e3bbdf-52cd-4b12-bf1c-62122c22695c meow=0 sinceCaptionMs=9
+Piper synthesis count across this meow: 18 -> 18.
