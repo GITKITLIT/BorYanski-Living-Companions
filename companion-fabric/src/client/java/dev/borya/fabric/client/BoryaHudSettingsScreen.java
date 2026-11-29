@@ -5,17 +5,28 @@ import dev.borya.fabric.client.BoryaHudSettings.Layout;
 import dev.borya.fabric.client.BoryaHudSettings.Mode;
 import dev.borya.fabric.client.BoryaHudSettings.Position;
 import dev.borya.fabric.client.BoryaHudSettings.Scale;
+import dev.borya.fabric.client.BoryaHudSettings.Visibility;
 import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.CyclingButtonWidget;
 import net.minecraft.text.Text;
 
 final class BoryaHudSettingsScreen extends Screen {
+    private enum Section { APPEARANCE, BEHAVIOR }
+
     private final Screen parent;
     private final BoryaHudSettings settings;
-    private Layout draft;
+    private Section section = Section.APPEARANCE;
+    private Mode mode;
+    private Visibility visibility;
+    private Position position;
+    private Scale scale;
+    private Background background;
     private boolean saveFailed;
     private int top;
     private int actionsY;
@@ -24,56 +35,80 @@ final class BoryaHudSettingsScreen extends Screen {
         super(label("title"));
         this.parent = parent;
         this.settings = settings;
-        draft = settings.current();
+        loadDraft(settings.current());
     }
 
     @Override
     protected void init() {
-        int step = Math.clamp((height - 51) / 4, 20, 24);
-        top = Math.max(0, (height - 51 - 4 * step) / 2);
-        int firstControlY = top + 16;
-        actionsY = firstControlY + 4 * step + 4;
+        int step = Math.clamp((height - 38) / 5, 20, 24);
+        top = Math.max(0, (height - 38 - 5 * step) / 2);
+        int firstControlY = top + 14;
+        actionsY = firstControlY + 5 * step;
         int controlWidth = Math.min(width - 12, 240);
         int left = (width - controlWidth) / 2;
-        var mode = addDrawableChild(CyclingButtonWidget.<Mode>builder(value -> label("mode." + key(value)))
-                .values(Mode.values()).initially(draft.mode())
-                .build(left, firstControlY, controlWidth, 20, label("mode"),
-                        (button, value) -> draft = new Layout(value, draft.position(), draft.scale(), draft.background())));
-        var position = addDrawableChild(CyclingButtonWidget.<Position>builder(value -> label("position." + key(value)))
-                .values(Position.values()).initially(draft.position())
-                .build(left, firstControlY + step, controlWidth, 20, label("position"),
-                        (button, value) -> draft = new Layout(draft.mode(), value, draft.scale(), draft.background())));
-        var scale = addDrawableChild(CyclingButtonWidget.<Scale>builder(value -> label("percent", value.percent))
-                .values(Scale.values()).initially(draft.scale())
-                .build(left, firstControlY + 2 * step, controlWidth, 20, label("scale"),
-                        (button, value) -> draft = new Layout(draft.mode(), draft.position(), value, draft.background())));
-        var background = addDrawableChild(CyclingButtonWidget.<Background>builder(value -> label("background." + key(value)))
-                .values(Background.values()).initially(draft.background())
-                .build(left, firstControlY + 3 * step, controlWidth, 20, label("background"),
-                        (button, value) -> draft = new Layout(draft.mode(), draft.position(), draft.scale(), value)));
+        var sectionButton = addDrawableChild(CyclingButtonWidget.<Section>builder(value -> option("section", value))
+                .values(Section.values()).initially(section)
+                .build(left, firstControlY, controlWidth, 20, label("section"), (button, value) -> {
+                    section = value;
+                    clearAndInit();
+                }));
+        setInitialFocus(sectionButton);
+        int y = firstControlY + step;
+        if (section == Section.APPEARANCE) {
+            cycle("mode", Mode.values(), mode, left, y, controlWidth, value -> mode = value);
+            cycle("position", Position.values(), position, left, y + step, controlWidth, value -> position = value);
+            cycle("scale", Scale.values(), scale, left, y + 2 * step, controlWidth,
+                    value -> label("percent", value.percent), value -> scale = value);
+            cycle("background", Background.values(), background, left, y + 3 * step, controlWidth,
+                    value -> background = value);
+        } else {
+            cycle("visibility", Visibility.values(), visibility, left, y, controlWidth, value -> visibility = value)
+                    .setTooltip(Tooltip.of(label("visibility.hint")));
+        }
+
         int buttonWidth = (controlWidth - 8) / 3;
         addDrawableChild(ButtonWidget.builder(label("defaults"), button -> {
-            draft = BoryaHudSettings.DEFAULT;
-            mode.setValue(draft.mode());
-            position.setValue(draft.position());
-            scale.setValue(draft.scale());
-            background.setValue(draft.background());
+            loadDraft(BoryaHudSettings.DEFAULT);
+            saveFailed = false;
+            clearAndInit();
         }).dimensions(left, actionsY, buttonWidth, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.cancel"), button -> close())
                 .dimensions(left + buttonWidth + 4, actionsY, buttonWidth, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), button -> {
-            saveFailed = !settings.save(draft);
+            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background));
             if (!saveFailed) {
                 close();
             }
         }).dimensions(left + controlWidth - buttonWidth, actionsY, buttonWidth, 20).build());
     }
 
+    private <E extends Enum<E>> CyclingButtonWidget<E> cycle(String key, E[] values, E selected,
+            int left, int y, int width, Consumer<E> update) {
+        return cycle(key, values, selected, left, y, width, value -> option(key, value), update);
+    }
+
+    private <E extends Enum<E>> CyclingButtonWidget<E> cycle(String key, E[] values, E selected,
+            int left, int y, int width, Function<E, Text> name, Consumer<E> update) {
+        return addDrawableChild(CyclingButtonWidget.builder(name).values(values).initially(selected)
+                .build(left, y, width, 20, label(key), (button, value) -> update.accept(value)));
+    }
+
+    private void loadDraft(Layout source) {
+        mode = source.mode();
+        visibility = source.visibility();
+        position = source.position();
+        scale = source.scale();
+        background = source.background();
+    }
+
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         super.renderBackground(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, top, 0xFFEACB97);
-        if (saveFailed) {
+        boolean singleLine = actionsY + 32 > height;
+        Text heading = singleLine && saveFailed ? label("save_failed") : title;
+        context.drawCenteredTextWithShadow(textRenderer, heading, width / 2, top,
+                singleLine && saveFailed ? 0xFFFF9090 : 0xFFEACB97);
+        if (!singleLine && saveFailed) {
             context.drawCenteredTextWithShadow(textRenderer, label("save_failed"), width / 2, actionsY + 22, 0xFFFF9090);
         }
     }
@@ -88,8 +123,8 @@ final class BoryaHudSettingsScreen extends Screen {
         return false;
     }
 
-    private static String key(Enum<?> value) {
-        return value.name().toLowerCase(Locale.ROOT);
+    private static Text option(String key, Enum<?> value) {
+        return label(key + "." + value.name().toLowerCase(Locale.ROOT));
     }
 
     private static Text label(String key, Object... args) {

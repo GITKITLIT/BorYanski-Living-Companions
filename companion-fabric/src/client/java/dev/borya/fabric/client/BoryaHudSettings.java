@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 final class BoryaHudSettings {
     enum Mode { COMPACT, DETAILED }
 
+    enum Visibility { MANUAL, AUTOMATIC }
+
     enum Position { LEFT, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
     enum Scale {
@@ -35,9 +37,9 @@ final class BoryaHudSettings {
         }
     }
 
-    record Layout(Mode mode, Position position, Scale scale, Background background) {}
+    record Layout(Mode mode, Visibility visibility, Position position, Scale scale, Background background) {}
 
-    static final Layout DEFAULT = new Layout(Mode.COMPACT, Position.LEFT, Scale.NORMAL, Background.DARK);
+    static final Layout DEFAULT = new Layout(Mode.COMPACT, Visibility.MANUAL, Position.LEFT, Scale.NORMAL, Background.DARK);
     private static final Logger LOGGER = LoggerFactory.getLogger(BoryaHudSettings.class);
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("boryansk-hud.properties");
     private Layout current = load();
@@ -53,7 +55,8 @@ final class BoryaHudSettings {
         var values = new Properties();
         try (var input = Files.newInputStream(path)) {
             values.load(input);
-            return new Layout(read(values, "mode", DEFAULT.mode()), read(values, "position", DEFAULT.position()),
+            return new Layout(read(values, "mode", DEFAULT.mode()), read(values, "visibility", DEFAULT.visibility()),
+                    read(values, "position", DEFAULT.position()),
                     read(values, "scale", DEFAULT.scale()), read(values, "background", DEFAULT.background()));
         } catch (IOException | IllegalArgumentException error) {
             LOGGER.warn("Could not read the companion HUD settings", error);
@@ -75,6 +78,7 @@ final class BoryaHudSettings {
         }
         var values = new Properties();
         values.setProperty("mode", layout.mode().name());
+        values.setProperty("visibility", layout.visibility().name());
         values.setProperty("position", layout.position().name());
         values.setProperty("scale", layout.scale().name());
         values.setProperty("background", layout.background().name());

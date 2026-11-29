@@ -2,6 +2,7 @@ package dev.borya.fabric.client;
 
 import dev.borya.companion.CompanionLives.Status;
 import dev.borya.fabric.client.BoryaHudSettings.Mode;
+import dev.borya.fabric.client.BoryaHudSettings.Visibility;
 import dev.borya.fabric.network.CompanionHudPackets.Card;
 import dev.borya.fabric.network.CompanionHudPackets.Control;
 import dev.borya.fabric.network.CompanionHudPackets.Update;
@@ -31,7 +32,10 @@ final class BoryaHudView {
     private static final int EFFECTS_RESERVED = 54;
     private static final float MIN_DETAILED_SCALE = 0.55f;
     private static final int HEALTH_TRANSITION_MS = 240;
+    private static final int LOW_HEALTH_PERCENT = 25;
     private final BoryaHudSettings settings;
+    private Visibility visibility;
+    private Boolean visibilityOverride;
     private UUID subscription;
     private Card card;
     private HealthTransition healthTransition;
@@ -45,17 +49,59 @@ final class BoryaHudView {
         if (player == null || client.currentScreen != null) {
             return;
         }
+        refreshVisibility();
         if (!ClientPlayNetworking.canSend(Control.ID)) {
-            reset();
             player.sendMessage(message("server_unavailable"), true);
             return;
         }
-        boolean enabled = subscription == null;
-        var id = enabled ? UUID.randomUUID() : subscription;
-        clearCard();
-        subscription = enabled ? id : null;
-        ClientPlayNetworking.send(new Control(id, enabled));
+        boolean enabled = !isVisible();
+        visibilityOverride = enabled;
+        updateSubscription(client);
         player.sendMessage(message(enabled ? "enabled" : "disabled"), true);
+    }
+
+    void tick(MinecraftClient client) {
+        refreshVisibility();
+        updateSubscription(client);
+    }
+
+    private void refreshVisibility() {
+        var current = settings.current().visibility();
+        if (current != visibility) {
+            visibility = current;
+            visibilityOverride = null;
+        }
+    }
+
+    private void updateSubscription(MinecraftClient client) {
+        if (client.player == null || !ClientPlayNetworking.canSend(Control.ID)) {
+            subscription = null;
+            clearCard();
+            return;
+        }
+        boolean requested = visibility == Visibility.AUTOMATIC || Boolean.TRUE.equals(visibilityOverride);
+        if (requested == (subscription != null)) {
+            return;
+        }
+        var id = requested ? UUID.randomUUID() : subscription;
+        subscription = requested ? id : null;
+        clearCard();
+        ClientPlayNetworking.send(new Control(id, requested));
+    }
+
+    private boolean isVisible() {
+        if (visibilityOverride != null) {
+            return visibilityOverride;
+        }
+        return visibility == Visibility.AUTOMATIC && needsAttention(card);
+    }
+
+    private static boolean needsAttention(Card card) {
+        return card != null && switch (card.status()) {
+            case ALIVE -> card.healthPercent() >= 0 && card.healthPercent() <= LOW_HEALTH_PERCENT;
+            case REVIVING, WAITING_FOR_ITEM, WAITING_FOR_ADMIN -> true;
+            case ARCHIVED -> false;
+        };
     }
 
     void accept(Update update) {
@@ -78,6 +124,7 @@ final class BoryaHudView {
 
     void reset() {
         subscription = null;
+        visibilityOverride = null;
         clearCard();
     }
 
@@ -88,7 +135,8 @@ final class BoryaHudView {
 
     void render(MinecraftClient client, DrawContext context) {
         var selected = card;
-        if (selected == null || client.player == null || client.currentScreen != null || client.options.hudHidden) {
+        if (selected == null || !isVisible() || client.player == null || client.currentScreen != null
+                || client.options.hudHidden) {
             return;
         }
         int screenWidth = context.getScaledWindowWidth();

@@ -39,6 +39,7 @@ public final class BoryaClient implements ClientModInitializer {
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            hud.tick(client);
             while (toggleHud.wasPressed()) {
                 hud.toggle(client);
             }
