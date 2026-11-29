@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -56,19 +60,27 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Prepare the local model and a Russian WAV
+      - name: Prepare local Vosk and Piper models
         run: |
           fixture="$RUNNER_TEMP/borya-stt"
           mkdir -p "$fixture"
           python3 -m venv "$fixture/venv"
-          "$fixture/venv/bin/pip" install 'vosk==0.3.45'
+          "$fixture/venv/bin/pip" install 'vosk==0.3.45' 'piper-tts==1.8.0'
           curl --fail --silent --show-error --location --max-time 120 \
             https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$fixture/model.zip"
           unzip -q "$fixture/model.zip" -d "$fixture"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq espeak-ng ffmpeg
-          espeak-ng -v ru -s 140 -w "$fixture/russian.wav" 'Привет Боря. Как у тебя дела?'
-          ffmpeg -loglevel error -i "$fixture/russian.wav" -ac 1 -ar 16000 -f s16le "$fixture/russian.pcm"
+          voices=https://huggingface.co/rhasspy/piper-voices/resolve/7d1912925c997866f80a3948d2122926c87a6058
+          voice=ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx
+          for suffix in '' .json; do
+            curl --fail --silent --show-error --location --max-time 120 \
+              "$voices/$voice$suffix" -o "$fixture/dmitri.onnx$suffix"
+          done
+          printf '%s  %s\n' 9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a \
+            "$fixture/dmitri.onnx" | sha256sum --check
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
       - name: Recognize Russian speech with only loopback enabled
         run: |
           fixture="$RUNNER_TEMP/borya-stt"
@@ -77,6 +89,9 @@ jobs:
           ip link set lo up
           ip -o link show
           test "$(ip -o link show | wc -l)" -eq 1
+          "$fixture/venv/bin/python" -m piper -m "$fixture/dmitri.onnx" -f "$fixture/russian.wav" \
+            -- 'Привет. Доброе утро. Как дела?'
+          ffmpeg -loglevel error -i "$fixture/russian.wav" -ac 1 -ar 16000 -f s16le "$fixture/russian.pcm"
           "$fixture/venv/bin/python" "$2/scripts/borya-stt-vosk.py" \
             --model "$fixture/vosk-model-small-ru-0.22" > "$fixture/vosk.log" 2>&1 &
           recognizer=$!
@@ -92,5 +107,6 @@ jobs:
             http://127.0.0.1:5001/transcribe
           cat "$fixture/result.txt"
           printf '\n'
-          rg -q 'привет|дела' "$fixture/result.txt"
+          grep -Eq '(^| )привет( |$)' "$fixture/result.txt"
+          grep -Eq 'доброе утро|как дела' "$fixture/result.txt"
           SCRIPT

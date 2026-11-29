@@ -30,8 +30,9 @@ final class BoryaMicrophone {
             int offset = 0;
             while (held.getAsBoolean() && System.nanoTime() - opened < MAX_NANOS && offset < pcm.length) {
                 int readable = Math.min(pcm.length - offset, line.available()) & ~1;
-                if (readable > 0) {
-                    offset += line.read(pcm, offset, readable);
+                int read = readable > 0 ? line.read(pcm, offset, readable) : 0;
+                if (read > 0) {
+                    offset += read;
                 } else {
                     LockSupport.parkNanos(POLL_NANOS);
                 }

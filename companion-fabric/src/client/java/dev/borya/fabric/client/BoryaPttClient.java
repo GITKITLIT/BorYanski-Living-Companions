@@ -109,8 +109,6 @@ final class BoryaPttClient {
                 client.execute(() -> fail(client, attempt, "microphone_unavailable"));
                 return;
             }
-        }
-        try {
             if (attempt.input == Input.HELD) {
                 client.execute(() -> phase(attempt, Phase.LIMIT));
             }
