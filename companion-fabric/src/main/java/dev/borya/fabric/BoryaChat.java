@@ -86,7 +86,7 @@ final class BoryaChat implements AutoCloseable {
             var service = SERVERS.get(context.server());
             var player = context.player();
             if (service != null) {
-                service.ptt.finish(player, packet).ifPresent(target -> service.talkTo(player, target, packet.text()));
+                service.ptt.finish(player, packet).ifPresent(target -> service.talkTo(player, target, packet.text(), false));
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -187,10 +187,11 @@ final class BoryaChat implements AutoCloseable {
         boolean exact = matches.getFirst().score() == 0;
         var targets = matches.stream().filter(candidate -> !exact || candidate.score() == 0)
                 .limit(MAX_ANSWERS).map(Candidate::companion).toList();
-        start(player, targets, line, true);
+        start(player, targets, line, true, true);
     }
 
-    private boolean start(ServerPlayerEntity player, List<Companion> targets, String line, boolean nearby) {
+    private boolean start(ServerPlayerEntity player, List<Companion> targets, String line, boolean nearby,
+            boolean allowCloud) {
         UUID playerId = player.getUuid();
         long now = System.nanoTime();
         Long previous = lastRequest.get(playerId);
@@ -210,7 +211,7 @@ final class BoryaChat implements AutoCloseable {
         boolean started = false;
         for (var companion : targets) {
             var handle = dialogue.beginChat(new Conversation(playerId, companion.id()), language, line,
-                    cloudConsent.contains(playerId));
+                    allowCloud && cloudConsent.contains(playerId));
             if (handle.isEmpty()) {
                 continue;
             }
@@ -229,7 +230,7 @@ final class BoryaChat implements AutoCloseable {
                 }
                 dialogue.finish(playerId, turn.id(), (conversation, intent) -> false).ifPresentOrElse(
                         reply -> voice.reply(server, turn.id(), language, line, reply.replyLine(),
-                                voiceCloudConsent.contains(playerId)), () -> voice.cancelTurn(turn.id()));
+                                allowCloud && voiceCloudConsent.contains(playerId)), () -> voice.cancelTurn(turn.id()));
             }));
         }
         if (!started) {
@@ -351,14 +352,14 @@ final class BoryaChat implements AutoCloseable {
         if (target == null) {
             return tell(player, "no_target");
         }
-        return service.talkTo(player, target, request.line());
+        return service.talkTo(player, target, request.line(), true);
     }
 
-    private int talkTo(ServerPlayerEntity player, Companion target, String line) {
+    private int talkTo(ServerPlayerEntity player, Companion target, String line, boolean allowCloud) {
         if (!valid(line)) {
             return tell(player, "usage");
         }
-        return start(player, List.of(target), line, false) ? 1 : 0;
+        return start(player, List.of(target), line, false, allowCloud) ? 1 : 0;
     }
 
     static Optional<Companion> ownedTarget(ServerPlayerEntity player, UUID target) {
