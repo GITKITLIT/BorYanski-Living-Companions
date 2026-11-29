@@ -21,6 +21,8 @@ public final class BoryaClient implements ClientModInitializer {
     public void onInitializeClient() {
         var openMenu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.boryansk.skills", GLFW.GLFW_KEY_M, "key.categories.boryansk"));
+        var openWheel = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.boryansk.wheel", GLFW.GLFW_KEY_G, "key.categories.boryansk"));
         var toggleHud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.boryansk.hud", GLFW.GLFW_KEY_J, "key.categories.boryansk"));
         var hudSettings = new BoryaHudSettings();
@@ -31,6 +33,8 @@ public final class BoryaClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Reply.ID, (reply, context) -> {
             if (context.client().currentScreen instanceof BoryaSkillsScreen screen) {
                 screen.accept(reply);
+            } else if (context.client().currentScreen instanceof BoryaWheelScreen wheel) {
+                wheel.accept(reply);
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(PublicCatalogReply.ID, (reply, context) -> {
@@ -42,6 +46,16 @@ public final class BoryaClient implements ClientModInitializer {
             hud.tick(client);
             while (toggleHud.wasPressed()) {
                 hud.toggle(client);
+            }
+            while (openWheel.wasPressed()) {
+                if (client.player == null || client.currentScreen != null) {
+                    continue;
+                }
+                if (ClientPlayNetworking.canSend(Request.ID)) {
+                    client.setScreen(new BoryaWheelScreen(hudSettings, hud::interactedWith));
+                } else {
+                    client.player.sendMessage(Text.translatable("screen.boryansk.wheel.server_unavailable"), true);
+                }
             }
             while (openMenu.wasPressed()) {
                 if (client.player == null || client.currentScreen != null) {
