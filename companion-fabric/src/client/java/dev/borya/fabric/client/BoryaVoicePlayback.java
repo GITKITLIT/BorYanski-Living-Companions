@@ -31,6 +31,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.text.Text;
@@ -52,13 +53,24 @@ final class BoryaVoicePlayback {
     private final byte[][] meows = new byte[CompanionVoicePackets.MEOW_VARIANTS][];
     private volatile float gameVolume;
     private volatile Listener listener;
+    private volatile Connection connection;
     private ClientWorld world;
 
     private record Listener(double x, double y, double z, double yaw) {}
 
+    private static final class Connection {
+        final ClientPlayNetworkHandler handler;
+        volatile boolean closed;
+
+        Connection(ClientPlayNetworkHandler handler) {
+            this.handler = handler;
+        }
+    }
+
     private static final class Turn {
         final Thinking request;
         final Text thinking;
+        final Connection connection;
         final long receivedAt = System.nanoTime();
         volatile boolean live = true;
         volatile boolean stopAudio;
@@ -72,8 +84,9 @@ final class BoryaVoicePlayback {
         boolean speechReceived;
         Audio prepared;
 
-        Turn(Thinking request) {
+        Turn(Thinking request, Connection connection) {
             this.request = request;
+            this.connection = connection;
             thinking = Text.translatable("chat.boryansk.thinking",
                     CompanionDialoguePackets.speakerLabel(request.name(), request.companion()));
         }
@@ -92,7 +105,7 @@ final class BoryaVoicePlayback {
         ClientPlayNetworking.registerGlobalReceiver(Caption.ID, (packet, context) -> audio.caption(context.client(), packet));
         ClientPlayNetworking.registerGlobalReceiver(Resolution.ID, (packet, context) -> audio.resolve(context.client(), packet));
         ClientPlayNetworking.registerGlobalReceiver(Audio.ID, (packet, context) -> audio.enqueue(context.client(), packet));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> audio.reset());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> audio.disconnect(handler, client));
         ClientTickEvents.END_CLIENT_TICK.register(audio::tick);
         HudRenderCallback.EVENT.register((context, tickCounter) -> audio.render(MinecraftClient.getInstance(), context));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
@@ -108,12 +121,27 @@ final class BoryaVoicePlayback {
         if (world != client.world) {
             reset();
             world = client.world;
+            connection = new Connection(client.getNetworkHandler());
         }
-        if (turns.size() < MAX_TURNS) {
-            if (turns.putIfAbsent(packet.turn(), new Turn(packet)) == null && METRICS) {
+        var current = connection;
+        if (current != null && !current.closed && turns.size() < MAX_TURNS) {
+            if (turns.putIfAbsent(packet.turn(), new Turn(packet, current)) == null && METRICS) {
                 LOGGER.info("Borya dialogue thinking turn={} companion={}", packet.turn(), packet.companion());
             }
         }
+    }
+
+    private void disconnect(ClientPlayNetworkHandler handler, MinecraftClient client) {
+        var closing = connection;
+        if (closing == null || closing.handler != handler) {
+            return;
+        }
+        closing.closed = true;
+        client.execute(() -> {
+            if (connection == closing) {
+                reset();
+            }
+        });
     }
 
     private void caption(MinecraftClient client, Caption packet) {
@@ -150,7 +178,8 @@ final class BoryaVoicePlayback {
 
     private Turn find(MinecraftClient client, UUID id, UUID companion) {
         var turn = turns.get(id);
-        return turn != null && world == client.world && turn.request.companion().equals(companion) ? turn : null;
+        return turn != null && !turn.connection.closed && world == client.world && turn.request.companion().equals(companion)
+                ? turn : null;
     }
 
     private void tick(MinecraftClient client) {
@@ -217,6 +246,10 @@ final class BoryaVoicePlayback {
         turns.values().forEach(Turn::cancel);
         turns.clear();
         world = null;
+        if (connection != null) {
+            connection.closed = true;
+            connection = null;
+        }
         worker.getQueue().clear();
     }
 
@@ -257,7 +290,7 @@ final class BoryaVoicePlayback {
     }
 
     private void show(MinecraftClient client, Turn turn, String reason, long startedAt) {
-        if (world != client.world || !turn.live || turn.shown || turn.caption == null) {
+        if (world != client.world || turn.connection.closed || !turn.live || turn.shown || turn.caption == null) {
             return;
         }
         turn.shown = true;
@@ -273,7 +306,7 @@ final class BoryaVoicePlayback {
     }
 
     private boolean canPlay(Turn turn, boolean speech) {
-        if (!turn.live || turn.stopAudio || gameVolume <= 0) {
+        if (turn.connection.closed || !turn.live || turn.stopAudio || gameVolume <= 0) {
             return false;
         }
         if (speech) {
