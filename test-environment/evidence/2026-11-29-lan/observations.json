@@ -1,0 +1,22 @@
+{
+  "minecraft": "1.21.1",
+  "mode": "vanilla LAN integrated server",
+  "companion": "165b718c-58e3-4503-8c58-1e2c8bd70199",
+  "physicallyRestoredFromOldChunk": "f9236d13-e5e9-416a-9fd9-c80b6790fa5a",
+  "baselineReviveResult": 0,
+  "fixedReviveResult": 1,
+  "fixedPhysicalEntity": "4f509a88-9b66-32ca-ac5b-2426e86daf99",
+  "matchingBodiesAfterRevival": 1,
+  "reload": {
+    "oldBodyCount": 0,
+    "newBodyCount": 1,
+    "repeatReviveResult": 0,
+    "recoveredCompanion": {"points": 1, "skills": ["combat"]},
+    "secondCompanion": {
+      "id": "d17aed89-03a7-45dc-a7dd-afb375d2a8e8",
+      "points": 1,
+      "skills": []
+    }
+  },
+  "guest": "Failed to log in: The authentication servers are currently not reachable. Please try again."
+}

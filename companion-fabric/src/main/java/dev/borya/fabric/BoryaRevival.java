@@ -131,7 +131,11 @@ final class BoryaRevival {
         for (var world : server.getWorlds()) {
             var old = world.getEntity(oldEntity);
             if (old != null && old.isAlive()) {
-                return false;
+                if (!BoryaFabric.isBorya(old) || state.registry().findByEntity(oldEntity).isPresent()) {
+                    return false;
+                }
+                // A chunk saved before the recorded death can still contain the previous body.
+                old.discard();
             }
             var existing = world.getEntity(replacement);
             if (existing != null) {
