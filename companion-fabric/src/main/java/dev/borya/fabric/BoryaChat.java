@@ -12,6 +12,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionCard;
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.CompanionLives.Status;
 import dev.borya.companion.ai.AiProvider.Language;
 import dev.borya.companion.ai.AiRouter;
@@ -310,23 +311,18 @@ final class BoryaChat implements AutoCloseable {
             return builder.buildFuture();
         }
         String prefix = ChatAddress.normalize(partial.startsWith("\"") ? partial.substring(1) : partial);
+        String idPrefix = CompanionIds.key(BoryaCompanionIds.suggestionPrefix(partial));
         var cards = ownedCards(player);
         for (var card : cards) {
             String name = ChatAddress.normalize(card.name());
             if (name.startsWith(prefix)) {
-                builder.suggest(escapeName(card.name()));
+                builder.suggest(BoryaCompanionIds.formatForCommand(card.name()));
             }
-            if (card.companionId().toString().startsWith(prefix)
-                    && cards.stream().filter(other -> ChatAddress.normalize(other.name()).equals(name)).count() > 1) {
-                builder.suggest(card.companionId().toString(), Text.literal(card.name()));
+            if (CompanionIds.key(card.modId()).startsWith(idPrefix)) {
+                builder.suggest(BoryaCompanionIds.formatForCommand(card.modId()), Text.literal(card.name()));
             }
         }
         return builder.buildFuture();
-    }
-
-    private static String escapeName(String name) {
-        return name.codePoints().anyMatch(cp -> Character.isWhitespace(cp) || cp == '"' || cp == '\\' || cp == '\'')
-                ? "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : name;
     }
 
     private static int talk(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
@@ -339,16 +335,22 @@ final class BoryaChat implements AutoCloseable {
         if (service == null) {
             return tell(player, "busy");
         }
-        var cards = ownedCards(player);
-        String normalized = ChatAddress.normalize(request.name());
-        var matches = cards.stream().filter(card -> ChatAddress.normalize(card.name()).equals(normalized)).toList();
-        if (matches.size() > 1) {
-            return tell(player, "duplicate");
+        var state = BoryaWorldState.get(player.getServer()).orElse(null);
+        var byModId = state == null ? Optional.<Companion>empty()
+                : BoryaCompanionIds.resolve(state.registry(), request.name())
+                        .flatMap(id -> ownedTarget(player, id));
+        Companion target = byModId.orElse(null);
+        if (target == null) {
+            var cards = ownedCards(player);
+            String normalized = ChatAddress.normalize(request.name());
+            var matches = cards.stream().filter(card -> ChatAddress.normalize(card.name()).equals(normalized)).toList();
+            if (matches.size() > 1) {
+                return tell(player, "duplicate");
+            }
+            if (matches.size() == 1) {
+                target = ownedTarget(player, matches.getFirst().companionId()).orElse(null);
+            }
         }
-        var chosen = matches.isEmpty() ? cards.stream()
-                .filter(card -> card.companionId().toString().equalsIgnoreCase(request.name())).findFirst()
-                : Optional.of(matches.getFirst());
-        var target = chosen.flatMap(card -> ownedTarget(player, card.companionId())).orElse(null);
         if (target == null) {
             return tell(player, "no_target");
         }
