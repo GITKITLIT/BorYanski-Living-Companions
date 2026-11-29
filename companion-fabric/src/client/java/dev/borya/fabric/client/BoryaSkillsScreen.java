@@ -52,7 +52,9 @@ final class BoryaSkillsScreen extends Screen {
     private static final int HEADING = 0xFFEACB97;
     private static final int BODY = 0xFFF2EDE5;
     private static final int MUTED = 0xFFC6BEB2;
+    private static final int HUD_OPTIONS_WIDTH = 110;
 
+    private final BoryaHudSettings hudSettings;
     private final Map<String, ClickableWidget> buttons = new HashMap<>();
     private String focusKey;
     private TextFieldWidget searchField;
@@ -80,8 +82,9 @@ final class BoryaSkillsScreen extends Screen {
     private int detailsX;
     private int detailsWidth;
 
-    BoryaSkillsScreen() {
+    BoryaSkillsScreen(BoryaHudSettings hudSettings) {
         super(label("title"));
+        this.hudSettings = hudSettings;
     }
 
     @Override
@@ -274,6 +277,9 @@ final class BoryaSkillsScreen extends Screen {
         }
         int footerY = top + 204;
         int right = left + panelWidth - 10;
+        button("hud_settings", Text.translatable("screen.boryansk.hud.title"), null,
+                right - HUD_OPTIONS_WIDTH, top + 3, HUD_OPTIONS_WIDTH, ready,
+                () -> client.setScreen(new BoryaHudSettingsScreen(this, hudSettings)));
         if (publicCatalogSupported) {
             button("catalog", label(publicCatalog ? "mine" : "open_catalog"), null,
                     left + 10, footerY, Math.min(listWidth, panelWidth - 176), ready, this::switchCatalog);
@@ -519,14 +525,15 @@ final class BoryaSkillsScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.renderBackground(context, mouseX, mouseY, delta);
         int right = left + panelWidth;
         context.fill(left, top, right, top + PANEL_HEIGHT, 0xF21C1918);
         context.fill(left, top, right, top + 2, 0xFF927250);
-        context.fill(left + 10, top + 23, right - 10, top + 24, 0xFF57473A);
+        context.fill(left + 10, top + 24, right - 10, top + 25, 0xFF57473A);
         context.fill(detailsX - 6, top + 52, detailsX - 5, top + 184, 0xFF57473A);
-        draw(context, publicCatalog ? label("catalog_title") : title, left + 10, top + 9, panelWidth - 20, HEADING);
+        draw(context, publicCatalog ? label("catalog_title") : title, left + 10, top + 9,
+                panelWidth - HUD_OPTIONS_WIDTH - 26, HEADING);
         if (!publicCatalog && !lifeFilterSupported) {
             draw(context, label("mine"), left + 10, top + 34, listWidth, HEADING);
         }
@@ -553,7 +560,6 @@ final class BoryaSkillsScreen extends Screen {
         if (status != null) {
             draw(context, status, left + 10, top + 191, panelWidth - 20, HEADING);
         }
-        super.render(context, mouseX, mouseY, delta);
     }
 
     private int cardListTop() {
@@ -575,10 +581,10 @@ final class BoryaSkillsScreen extends Screen {
         draw(context, Text.literal(displayName), detailsX, cardY, nameWidth, HEADING);
         String uuid = card.id().toString();
         if (textRenderer.getWidth(uuid) <= detailsWidth) {
-            draw(context, Text.literal(uuid), detailsX, cardY + 13, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid), detailsX, cardY + 17, detailsWidth, MUTED);
         } else {
-            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, cardY + 11, detailsWidth, MUTED);
-            draw(context, Text.literal(uuid.substring(19)), detailsX, cardY + 21, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, cardY + 17, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid.substring(19)), detailsX, cardY + 26, detailsWidth, MUTED);
         }
     }
 

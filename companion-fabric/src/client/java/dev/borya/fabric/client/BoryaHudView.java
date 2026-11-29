@@ -12,8 +12,16 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.text.Text;
 
 final class BoryaHudView {
+    private static final int MARGIN = 8;
+    private static final int CARD_HEIGHT = 38;
+    private static final int BOTTOM_RESERVED = 78;
+    private final BoryaHudSettings settings;
     private UUID subscription;
     private Card card;
+
+    BoryaHudView(BoryaHudSettings settings) {
+        this.settings = settings;
+    }
 
     void toggle(MinecraftClient client) {
         var player = client.player;
@@ -49,33 +57,67 @@ final class BoryaHudView {
         if (selected == null || client.player == null || client.currentScreen != null || client.options.hudHidden) {
             return;
         }
-        int width = Math.min(172, (context.getScaledWindowWidth() - 24) / 2);
-        int height = context.getScaledWindowHeight();
-        if (width < 100 || height < 135) {
+        int screenWidth = context.getScaledWindowWidth();
+        int screenHeight = context.getScaledWindowHeight();
+        if (screenWidth < 224 || screenHeight < 135) {
             return;
         }
-        int x = 8;
-        int y = height / 3 + 12;
-        int left = x + 7;
-        int right = x + width - 6;
-        int available = right - left;
-        context.fill(x, y, x + width, y + 38, 0xDF1C1918);
-        context.fill(x, y, x + 2, y + 38, 0xFF927250);
+        var layout = settings.current();
+        float scale = Math.min(layout.scale().percent / 100f, (screenWidth - 24) / 200f);
+        int width = Math.min(172, Math.max(100, (int) ((screenWidth - 24) / (2 * scale))));
+        int drawnWidth = (int) Math.ceil(width * scale);
+        int drawnHeight = (int) Math.ceil(CARD_HEIGHT * scale);
+        int x = switch (layout.position()) {
+            case TOP_RIGHT, BOTTOM_RIGHT -> screenWidth - drawnWidth - MARGIN;
+            default -> MARGIN;
+        };
+        int y = switch (layout.position()) {
+            case LEFT -> screenHeight / 3 + 12;
+            case TOP_LEFT, TOP_RIGHT -> MARGIN;
+            case BOTTOM_LEFT, BOTTOM_RIGHT -> Math.max(MARGIN, screenHeight - drawnHeight - BOTTOM_RESERVED);
+        };
+        var matrices = context.getMatrices();
+        matrices.push();
+        try {
+            matrices.translate(x, y, 0);
+            matrices.scale(scale, scale, 1);
+            renderCard(context, client.textRenderer, selected, width, layout.background().color);
+        } finally {
+            matrices.pop();
+        }
+    }
 
-        var font = client.textRenderer;
+    private static void renderCard(DrawContext context, TextRenderer font, Card selected, int width, int background) {
+        int left = 7;
+        int right = width - 6;
+        int available = right - left;
+
+        if (background != 0) {
+            context.fill(0, 0, width, CARD_HEIGHT, background);
+        }
+        context.fill(0, 0, 2, CARD_HEIGHT, 0xFF927250);
         String uuid = selected.id().toString();
         String suffix = uuid.substring(uuid.length() - 8);
         int suffixWidth = font.getWidth(suffix);
-        draw(context, font, selected.name(), left, y + 5, available - suffixWidth - 7, 0xFFEACB97);
-        context.drawTextWithShadow(font, suffix, right - suffixWidth, y + 5, 0xFFC6BEB2);
+        draw(context, font, selected.name(), left, 5, available - suffixWidth - 7, 0xFFEACB97);
+        context.drawTextWithShadow(font, suffix, right - suffixWidth, 5, 0xFFC6BEB2);
 
         var status = selected.status() == Status.ALIVE && selected.stopped()
                 ? message("stopped") : BoryaClient.lifeStatus(selected.status());
-        draw(context, font, status.getString(), left, y + 16, available, 0xFFF2EDE5);
+        draw(context, font, status.getString(), left, 16, available, 0xFFF2EDE5);
         String lives = selected.lives() < 0 ? "∞" : Integer.toString(selected.lives());
         var vitals = selected.healthPercent() >= 0 ? message("vitals", lives, selected.healthPercent())
                 : message("lives", lives);
-        draw(context, font, vitals.getString(), left, y + 27, available, 0xFFE5DCD0);
+        var matrices = context.getMatrices();
+        float fit = Math.min(1f, available / (float) Math.max(1, font.getWidth(vitals)));
+        matrices.push();
+        try {
+            matrices.translate(left, 27, 0);
+            matrices.scale(fit, fit, 1);
+            context.drawTextWithShadow(font, vitals, 0, 0, 0xFFE5DCD0);
+        } finally {
+            matrices.pop();
+        }
     }
 
     private static void draw(DrawContext context, TextRenderer font, String text, int x, int y, int width, int color) {

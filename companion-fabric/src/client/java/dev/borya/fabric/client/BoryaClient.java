@@ -20,10 +20,11 @@ public final class BoryaClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         var openMenu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.boryansk.skills", GLFW.GLFW_KEY_B, "key.categories.boryansk"));
+                "key.boryansk.skills", GLFW.GLFW_KEY_M, "key.categories.boryansk"));
         var toggleHud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.boryansk.hud", GLFW.GLFW_KEY_H, "key.categories.boryansk"));
-        var hud = new BoryaHudView();
+                "key.boryansk.hud", GLFW.GLFW_KEY_J, "key.categories.boryansk"));
+        var hudSettings = new BoryaHudSettings();
+        var hud = new BoryaHudView(hudSettings);
         ClientPlayNetworking.registerGlobalReceiver(Update.ID, (update, context) -> hud.accept(update));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> hud.reset());
         HudRenderCallback.EVENT.register((context, tickCounter) -> hud.render(MinecraftClient.getInstance(), context));
@@ -46,7 +47,7 @@ public final class BoryaClient implements ClientModInitializer {
                     continue;
                 }
                 if (ClientPlayNetworking.canSend(Request.ID)) {
-                    client.setScreen(new BoryaSkillsScreen());
+                    client.setScreen(new BoryaSkillsScreen(hudSettings));
                 } else {
                     client.player.sendMessage(Text.translatable("screen.boryansk.skills.server_unavailable"), true);
                 }
