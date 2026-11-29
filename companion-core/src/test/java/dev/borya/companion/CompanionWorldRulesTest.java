@@ -42,6 +42,32 @@ final class CompanionWorldRulesTest {
     }
 
     @Test
+    void emergencyStopFollowsTheCompanionToItsNextPhysicalEntity() {
+        var registry = new CompanionRegistry(Map.of(), LIVES, 5);
+        UUID owner = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        var original = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        var bystander = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        UUID id = registry.createBound(UUID.randomUUID(), owner, Optional.of(owner), "Borya", original).id();
+        registry.createBound(UUID.randomUUID(), other, Optional.of(other), "Borya", bystander);
+        assertTrue(registry.setEmergencyStop(owner, id, true));
+        assertTrue(registry.isEmergencyStopped(original.entityId()));
+        assertFalse(registry.isEmergencyStopped(bystander.entityId()));
+        assertTrue(registry.recordDeath(id, new CompanionLives.Death(original.entityId(), "test:fall", 100)));
+        assertFalse(registry.isEmergencyStopped(original.entityId()));
+
+        var saved = CompanionSnapshotCodec.decode(CompanionSnapshotCodec.encode(registry.snapshot()));
+        var restored = CompanionRegistry.restore(Map.of(), LIVES, 5, saved);
+        var replacement = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        assertTrue(restored.recordRevival(id, replacement, CompanionLives.Trigger.AUTOMATIC, 110));
+        assertTrue(restored.isEmergencyStopped(replacement.entityId()));
+        assertFalse(restored.setEmergencyStop(other, id, false));
+        assertTrue(restored.isEmergencyStopped(replacement.entityId()));
+        assertTrue(restored.setEmergencyStop(owner, id, false));
+        assertFalse(restored.isEmergencyStopped(replacement.entityId()));
+    }
+
+    @Test
     void normalModeHonorsNeedsBeforeRequestButObedientModeCanTakeRequest() {
         var observation = new CompanionRoutine.Observation(true, true, false, true, true, false,
                 new CompanionRoutine.Needs(70, 0, 0, 0), Set.of(EAT, BUILD), Optional.empty(), Optional.of(BUILD));

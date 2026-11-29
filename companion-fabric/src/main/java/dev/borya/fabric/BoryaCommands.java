@@ -34,6 +34,7 @@ import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 
 final class BoryaCommands {
@@ -48,7 +49,13 @@ final class BoryaCommands {
     static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("boryan").then(registerEntity()).then(summonEntity()).then(grantPoints())
                 .then(literal("summon-unowned").requires(source -> source.hasPermissionLevel(2)).then(summonProfile(false)))
-                .then(lifeCommands()).then(legacySkillCommands())
+                .then(lifeCommands()).then(legacySkillCommands()).then(BoryaTransferCommands.command())
+                .then(new BoryaReleaseCommand().command())
+                .then(new BoryaRemoveCommand().command())
+                .then(new BoryaRecallCommand().command())
+                .then(literal("stop").then(argument("companion", UuidArgumentType.uuid())
+                        .suggests(BoryaCommands::suggestOwned).executes(context -> setStopped(context, true))
+                        .then(literal("off").executes(context -> setStopped(context, false)))))
                 .then(literal("sethome").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::setHome)))
                 .then(literal("revive").requires(source -> source.hasPermissionLevel(2))
@@ -149,8 +156,7 @@ final class BoryaCommands {
             tell(source, "legacy_keys", "Matched skills: %1$s. Legacy keys kept for later: %2$s.",
                     legacy.unlocks().size() - legacy.archivedUnlocks(), legacy.archivedUnlocks());
             String command = "/boryan legacy import " + target + " " + points + " confirm " + checksum;
-            var suggestion = Text.literal(command).styled(style -> style.withClickEvent(
-                    new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command)));
+            var suggestion = commandLink(Text.literal(command), command);
             return tell(source, "legacy_confirm", "Review the target and balance, then confirm once: %s", suggestion);
         }
         if (!checksum.equals(confirmation)) {
@@ -184,6 +190,9 @@ final class BoryaCommands {
         var state = state(source);
         if (state.registry().size() >= BoryaWorldState.MAX_REGISTERED) {
             return fail(source, "world_limit", "The world has reached the companion registration limit.");
+        }
+        if (state.isRemovedEntity(entity.getUuid())) {
+            return fail(source, "removed_entity", "This entity belongs to a removed companion.");
         }
         if (state.registry().findByEntity(entity.getUuid()).isPresent()) {
             return fail(source, "already_registered", "This entity has already been registered.");
@@ -308,6 +317,9 @@ final class BoryaCommands {
         long experience = companion.experience();
         long toNext = CompanionRegistry.EXPERIENCE_PER_SKILL_POINT - experience % CompanionRegistry.EXPERIENCE_PER_SKILL_POINT;
         tell(source, "experience", "Experience: %1$s · XP until next skill point: %2$s", experience, toNext);
+        if (companion.routine().stopped()) {
+            tell(source, "stop_status", "Emergency stop is active.");
+        }
         if (!skills.isEmpty()) {
             var joined = Text.empty();
             for (var skill : skills) {
@@ -329,6 +341,23 @@ final class BoryaCommands {
         state.registry().select(actor, companion.id());
         state.markDirty();
         return tell(source, "selected", "Selected %1$s · %2$s.", companion.name(), companion.id().toString());
+    }
+
+    private static int setStopped(CommandContext<ServerCommandSource> context, boolean stopped) throws CommandSyntaxException {
+        var source = context.getSource();
+        var actor = source.getPlayerOrThrow().getUuid();
+        var state = state(source);
+        var companion = owned(state, actor, id(context));
+        if (!state.registry().setEmergencyStop(actor, companion.id(), stopped)) {
+            throw NO_ACCESS.create();
+        }
+        if (companion.routine().stopped() != stopped) {
+            state.markDirty();
+        }
+        companion.entity().ifPresent(binding -> BoryaEmergencyStop.apply(BoryaFabric.loadedBorya(source.getServer(), binding), stopped));
+        return stopped
+                ? tell(source, "stopped", "Emergency stop enabled for %1$s · %2$s.", companion.name(), companion.id().toString())
+                : tell(source, "stop_cleared", "Emergency stop cleared for %1$s · %2$s.", companion.name(), companion.id().toString());
     }
 
     private static int rename(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
@@ -473,7 +502,7 @@ final class BoryaCommands {
         return tell(source, "revived", "%s has revived.", companion.name());
     }
 
-    private static CompletableFuture<Suggestions> suggestOwned(CommandContext<ServerCommandSource> context,
+    static CompletableFuture<Suggestions> suggestOwned(CommandContext<ServerCommandSource> context,
             SuggestionsBuilder builder) {
         var source = context.getSource();
         var player = source.getPlayer();
@@ -488,11 +517,11 @@ final class BoryaCommands {
         return CommandSource.suggestMatching(cards.stream().map(card -> card.companionId().toString()), builder);
     }
 
-    private static Companion owned(BoryaWorldState state, UUID actor, UUID id) throws CommandSyntaxException {
+    static Companion owned(BoryaWorldState state, UUID actor, UUID id) throws CommandSyntaxException {
         return BoryaSkillMenu.owned(state.registry(), actor, id).orElseThrow(NO_ACCESS::create);
     }
 
-    private static BoryaWorldState state(ServerCommandSource source) throws CommandSyntaxException {
+    static BoryaWorldState state(ServerCommandSource source) throws CommandSyntaxException {
         return BoryaWorldState.get(source.getServer()).orElseThrow(WORLD_UNAVAILABLE::create);
     }
 
@@ -508,17 +537,22 @@ final class BoryaCommands {
         };
     }
 
-    private static int tell(ServerCommandSource source, String key, String fallback, Object... args) {
+    static int tell(ServerCommandSource source, String key, String fallback, Object... args) {
         source.sendFeedback(() -> message(key, fallback, args), false);
         return 1;
     }
 
-    private static int fail(ServerCommandSource source, String key, String fallback, Object... args) {
+    static int fail(ServerCommandSource source, String key, String fallback, Object... args) {
         source.sendError(message(key, fallback, args));
         return 0;
     }
 
     static Text message(String key, String fallback, Object... args) {
         return Text.translatableWithFallback("command.boryansk." + key, fallback, args);
+    }
+
+    static Text commandLink(Text label, String command) {
+        return label.copy().formatted(Formatting.UNDERLINE)
+                .styled(style -> style.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command)));
     }
 }

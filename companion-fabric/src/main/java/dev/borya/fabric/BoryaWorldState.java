@@ -1,5 +1,6 @@
 package dev.borya.fabric;
 
+import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionLives;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.companion.CompanionSnapshotCodec;
@@ -13,17 +14,20 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.world.PersistentState;
 import org.slf4j.Logger;
@@ -33,6 +37,7 @@ final class BoryaWorldState extends PersistentState {
     private static final Logger LOGGER = LoggerFactory.getLogger("boryansk");
     private static final String SAVE_ID = "boryansk_companions";
     private static final String PAYLOAD = "registry";
+    private static final String REMOVED_ENTITIES = "removed_entities";
     private static final int MAX_PER_OWNER = 16;
     static final int MAX_REGISTERED = 1_024;
     static final Map<String, Integer> SKILL_COSTS = Map.of("combat", 1, "mining", 1);
@@ -45,6 +50,8 @@ final class BoryaWorldState extends PersistentState {
     private final BoryaActivityExperience activityExperience = new BoryaActivityExperience();
     private final Map<UUID, BoryaRevival.Site> homes = new HashMap<>();
     private final Map<UUID, BoryaRevival.Plan> plans = new HashMap<>();
+    private final Set<UUID> removedEntities = new HashSet<>();
+    private final Map<ServerPlayerEntity, Long> transferNotices = new WeakHashMap<>();
     private int revivalCursor;
     private boolean saveFailureReported;
 
@@ -76,6 +83,15 @@ final class BoryaWorldState extends PersistentState {
 
     BoryaActivityExperience activityExperience() {
         return activityExperience;
+    }
+
+    boolean allowTransferNotice(ServerPlayerEntity recipient, long tick) {
+        var previous = transferNotices.get(recipient);
+        if (previous != null && tick >= previous && tick - previous < 20) {
+            return false;
+        }
+        transferNotices.put(recipient, tick);
+        return true;
     }
 
     Optional<BoryaRevival.Site> home(UUID companionId) {
@@ -146,12 +162,58 @@ final class BoryaWorldState extends PersistentState {
         return !isDirty();
     }
 
-    private static BoryaWorldState read(NbtCompound nbt, RegistryWrapper.WrapperLookup registries) {
+    boolean isRemovedEntity(UUID id) {
+        return removedEntities.contains(id);
+    }
+
+    Set<UUID> removedEntities() {
+        return Set.copyOf(removedEntities);
+    }
+
+    Optional<Set<UUID>> removeCompanion(MinecraftServer server, Companion companion) {
+        return removeCompanion(savePath(server), companion);
+    }
+
+    Optional<Set<UUID>> removeCompanion(Path file, Companion companion) {
+        var live = registry.find(companion.id()).orElse(null);
+        if (live == null || live.skills() != companion.skills()) {
+            return Optional.empty();
+        }
+        var candidate = CompanionRegistry.restore(SKILL_COSTS, DEFAULT_LIVES, MAX_PER_OWNER, registry.snapshot());
+        if (!candidate.removeCompanion(live.id(), live.skills())) {
+            return Optional.empty();
+        }
+        var entities = new HashSet<UUID>();
+        live.entity().ifPresent(binding -> entities.add(binding.entityId()));
+        var deaths = live.lives().deaths();
+        deaths.forEach(death -> entities.add(death.entityId()));
+        if (!deaths.isEmpty()) {
+            var plan = plans.getOrDefault(live.id(),
+                    new BoryaRevival.Plan(deaths.getLast().entityId(), Optional.empty(), Optional.empty()));
+            entities.add(plan.replacement(live.id()));
+        }
+        entities.removeIf(id -> candidate.findByEntity(id).isPresent());
+        var removal = new Removal(live.id(), Set.copyOf(entities));
+        if (!persist(file, candidate, removal)) {
+            return Optional.empty();
+        }
+        registry = candidate;
+        homes.remove(live.id());
+        plans.remove(live.id());
+        removedEntities.addAll(removal.entities());
+        setDirty(false);
+        return Optional.of(removal.entities());
+    }
+
+    static BoryaWorldState read(NbtCompound nbt, RegistryWrapper.WrapperLookup registries) {
         if (!nbt.contains(PAYLOAD, NbtElement.BYTE_ARRAY_TYPE)) {
             throw new IllegalArgumentException("Missing Boryanski registry payload");
         }
         var snapshot = CompanionSnapshotCodec.decode(nbt.getByteArray(PAYLOAD));
         var state = new BoryaWorldState(CompanionRegistry.restore(SKILL_COSTS, DEFAULT_LIVES, MAX_PER_OWNER, snapshot));
+        if (nbt.contains(REMOVED_ENTITIES)) {
+            state.readRemovedEntities(nbt);
+        }
         if (nbt.contains("homes")) {
             var savedHomes = compound(nbt, "homes");
             for (String key : savedHomes.getKeys()) {
@@ -176,6 +238,22 @@ final class BoryaWorldState extends PersistentState {
         return state;
     }
 
+    private void readRemovedEntities(NbtCompound nbt) {
+        if (!nbt.contains(REMOVED_ENTITIES, NbtElement.LONG_ARRAY_TYPE)) {
+            throw new IllegalArgumentException("Invalid removed entity list");
+        }
+        var values = nbt.getLongArray(REMOVED_ENTITIES);
+        if (values.length % 2 != 0) {
+            throw new IllegalArgumentException("Incomplete removed entity UUID");
+        }
+        for (int i = 0; i < values.length; i += 2) {
+            var id = new UUID(values[i], values[i + 1]);
+            if (registry.findByEntity(id).isPresent() || !removedEntities.add(id)) {
+                throw new IllegalArgumentException("Conflicting removed entity UUID");
+            }
+        }
+    }
+
     private UUID savedCompanion(String key) {
         UUID id = UUID.fromString(key);
         if (registry.find(id).isEmpty()) {
@@ -193,17 +271,40 @@ final class BoryaWorldState extends PersistentState {
 
     @Override
     public NbtCompound writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registries) {
-        return writeSnapshot(nbt, registry);
+        return writeSnapshot(nbt, registry, null);
     }
 
-    private NbtCompound writeSnapshot(NbtCompound nbt, CompanionRegistry source) {
+    private NbtCompound writeSnapshot(NbtCompound nbt, CompanionRegistry source, Removal removal) {
         nbt.putByteArray(PAYLOAD, CompanionSnapshotCodec.encode(source.snapshot()));
+        UUID removed = removal == null ? null : removal.companionId();
         var savedHomes = new NbtCompound();
-        homes.forEach((id, home) -> savedHomes.put(id.toString(), home.write()));
+        homes.forEach((id, home) -> {
+            if (!id.equals(removed)) {
+                savedHomes.put(id.toString(), home.write());
+            }
+        });
         nbt.put("homes", savedHomes);
         var savedPlans = new NbtCompound();
-        plans.forEach((id, plan) -> savedPlans.put(id.toString(), plan.write()));
+        plans.forEach((id, plan) -> {
+            if (!id.equals(removed)) {
+                savedPlans.put(id.toString(), plan.write());
+            }
+        });
         nbt.put("revivals", savedPlans);
+        Set<UUID> blocked = removedEntities;
+        if (removal != null) {
+            blocked = new HashSet<>(removedEntities);
+            blocked.addAll(removal.entities());
+        }
+        if (!blocked.isEmpty()) {
+            var values = new long[blocked.size() * 2];
+            int index = 0;
+            for (var id : blocked.stream().sorted().toList()) {
+                values[index++] = id.getMostSignificantBits();
+                values[index++] = id.getLeastSignificantBits();
+            }
+            nbt.putLongArray(REMOVED_ENTITIES, values);
+        }
         return nbt;
     }
 
@@ -215,9 +316,13 @@ final class BoryaWorldState extends PersistentState {
     }
 
     private boolean persist(Path file, CompanionRegistry source) {
+        return persist(file, source, null);
+    }
+
+    private boolean persist(Path file, CompanionRegistry source, Removal removal) {
         try {
             var root = NbtHelper.putDataVersion(new NbtCompound());
-            root.put("data", writeSnapshot(new NbtCompound(), source));
+            root.put("data", writeSnapshot(new NbtCompound(), source, removal));
             replaceSave(file.toAbsolutePath(), root);
             saveFailureReported = false;
             return true;
@@ -229,6 +334,8 @@ final class BoryaWorldState extends PersistentState {
             return false;
         }
     }
+
+    private record Removal(UUID companionId, Set<UUID> entities) {}
 
     private static void replaceSave(Path file, NbtCompound root) throws IOException {
         var directory = file.getParent();

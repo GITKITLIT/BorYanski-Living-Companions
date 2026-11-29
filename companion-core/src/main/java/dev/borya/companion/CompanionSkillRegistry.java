@@ -53,6 +53,10 @@ public final class CompanionSkillRegistry {
                 new CompanionSkillState(companionId, ownerId, state.availablePoints(), state.unlockedSkills()));
     }
 
+    synchronized void unregister(UUID companionId) {
+        companions.remove(companionId);
+    }
+
     synchronized boolean importLegacy(UUID companionId, int points, Set<String> unlocked) {
         var state = find(companionId).orElseThrow();
         if (state.availablePoints() != 0 || !state.unlockedSkills().isEmpty()) {

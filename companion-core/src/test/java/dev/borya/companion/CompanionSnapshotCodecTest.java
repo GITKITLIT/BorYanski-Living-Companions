@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +38,27 @@ final class CompanionSnapshotCodecTest {
         assertEquals(3, restored.find(first.id()).orElseThrow().skills().availablePoints());
         assertTrue(restored.find(second.id()).orElseThrow().skills().ownerId().isEmpty());
         assertFalse(restored.importLegacySkills(second.id(), 4, Set.of("old_skill")));
+    }
+
+    @Test
+    void readsPendingTransfersSavedBeforeInvitationIdsWereAdded() {
+        var registry = new CompanionRegistry(COSTS, LIVES, 16);
+        UUID owner = UUID.randomUUID();
+        UUID candidate = UUID.randomUUID();
+        var companion = registry.create(UUID.randomUUID(), owner, Optional.of(owner), "Боря");
+        assertTrue(registry.offerTransfer(owner, companion.id(), candidate, 10));
+
+        String current = new String(CompanionSnapshotCodec.encode(registry.snapshot()), StandardCharsets.UTF_8);
+        var previousFormat = JsonParser.parseString(current).getAsJsonObject();
+        previousFormat.getAsJsonArray("companions").get(0).getAsJsonObject().getAsJsonObject("relationships")
+                .getAsJsonObject("offer").remove("id");
+        byte[] oldBytes = previousFormat.toString().getBytes(StandardCharsets.UTF_8);
+        var migrated = CompanionSnapshotCodec.decode(oldBytes);
+        assertEquals(migrated, CompanionSnapshotCodec.decode(oldBytes));
+        var restored = CompanionRegistry.restore(COSTS, LIVES, 16, migrated);
+        var invitation = restored.incomingTransfers(candidate, 11, 0, 4).getFirst();
+        assertTrue(restored.acceptTransfer(candidate, companion.id(), invitation.offerId(), 11));
+        assertEquals(Optional.of(candidate), restored.find(companion.id()).orElseThrow().skills().ownerId());
     }
 
     @Test

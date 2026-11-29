@@ -5,6 +5,7 @@
   "name": "Boryanski Living Companions",
   "description": "Companion ownership and personal skills for Minecraft 1.21.1.",
   "environment": "*",
+  "mixins": ["boryansk.mixins.json"],
   "entrypoints": {
     "main": ["dev.borya.fabric.BoryaFabric"],
     "client": ["dev.borya.fabric.client.BoryaClient"]

@@ -2,10 +2,13 @@ package dev.borya.fabric;
 
 import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionLives;
+import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
@@ -28,6 +31,9 @@ public final class BoryaFabric implements ModInitializer {
         BoryaSkillMenu.register();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> BoryaCommands.register(dispatcher));
         ServerEntityEvents.ENTITY_LOAD.register(BoryaFabric::onEntityLoad);
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> BoryaWorldState.get(server)
+                .ifPresent(state -> discardRemoved(server, state.removedEntities())));
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register(BoryaEmergencyStop::allowDamage);
         ServerLivingEntityEvents.AFTER_DEATH.register(BoryaFabric::onDeath);
         ServerTickEvents.END_SERVER_TICK.register(BoryaRevival::tick);
         ServerTickEvents.END_SERVER_TICK.register(BoryaActivityExperience::tick);
@@ -35,6 +41,22 @@ public final class BoryaFabric implements ModInitializer {
 
     static boolean isBorya(Entity entity) {
         return entity instanceof LivingEntity && BORYA.equals(Registries.ENTITY_TYPE.getId(entity.getType()));
+    }
+
+    public static boolean isRemovedCompanionEntity(Entity entity) {
+        return entity.getWorld() instanceof ServerWorld world && isBorya(entity)
+                && BoryaWorldState.get(world.getServer()).map(state -> state.isRemovedEntity(entity.getUuid())).orElse(false);
+    }
+
+    static void discardRemoved(MinecraftServer server, Set<UUID> ids) {
+        for (var world : server.getWorlds()) {
+            for (var id : ids) {
+                var entity = world.getEntity(id);
+                if (entity != null && isBorya(entity)) {
+                    entity.discard();
+                }
+            }
+        }
     }
 
     static EntityType<?> originalType() {
@@ -115,6 +137,7 @@ public final class BoryaFabric implements ModInitializer {
                     if (!current.equals(previous) && state.registry().bindEntity(companion.id(), current)) {
                         state.markDirty();
                     }
+                    BoryaEmergencyStop.apply(entity, companion.routine().stopped());
                 }));
     }
 }

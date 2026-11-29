@@ -267,8 +267,15 @@ public final class CompanionRegistry {
         if (entry == null || !entry.isOwnedBy(actor)) {
             return false;
         }
-        entry.routine = new CompanionRoutine(entry.routine.settings(), stopped);
+        if (entry.routine.stopped() != stopped) {
+            entry.routine = new CompanionRoutine(entry.routine.settings(), stopped);
+        }
         return true;
+    }
+
+    public synchronized boolean isEmergencyStopped(UUID entityId) {
+        var entry = companions.get(entityOwners.get(entityId));
+        return entry != null && entry.routine.stopped();
     }
 
     public synchronized Optional<CompanionRoutine.Decision> decideRoutine(UUID companionId,
@@ -322,6 +329,57 @@ public final class CompanionRegistry {
                 .filter(offer -> offer.candidateId().equals(viewer) && offer.isActive(worldTick));
     }
 
+    public record TransferInvitation(UUID companionId, String name, UUID ownerId, UUID offerId, long expiresAt) {}
+
+    public synchronized List<TransferInvitation> incomingTransfers(UUID candidate, long worldTick, int offset, int limit) {
+        if (offset < 0 || limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("Invalid transfer inbox page");
+        }
+        return companions.values().stream().flatMap(entry -> entry.relationships.offer().stream()
+                        .filter(offer -> offer.candidateId().equals(candidate) && isActiveTransfer(entry, offer, worldTick))
+                        .map(offer -> new TransferInvitation(entry.id, entry.name, offer.approvedOwner().orElseThrow(),
+                                offer.id(), offer.expiresAt())))
+                .sorted(Comparator.comparingLong(TransferInvitation::expiresAt).thenComparing(TransferInvitation::companionId))
+                .skip(offset).limit(limit).toList();
+    }
+
+    public synchronized boolean acceptTransfer(UUID actor, UUID companionId, UUID offerId, long worldTick) {
+        return addressedTransfer(actor, companionId, offerId, worldTick).isPresent()
+                && acceptOwnership(actor, companionId, worldTick);
+    }
+
+    public synchronized boolean declineTransfer(UUID actor, UUID companionId, UUID offerId, long worldTick) {
+        var entry = addressedTransfer(actor, companionId, offerId, worldTick).orElse(null);
+        if (entry == null) {
+            return false;
+        }
+        entry.relationships = entry.relationships.withOffer(Optional.empty());
+        return true;
+    }
+
+    public synchronized boolean cancelTransfer(UUID actor, UUID companionId, long worldTick) {
+        var entry = companions.get(companionId);
+        if (entry == null || !entry.isOwnedBy(actor)
+                || entry.relationships.offer().filter(offer -> isActiveTransfer(entry, offer, worldTick)).isEmpty()) {
+            return false;
+        }
+        entry.relationships = entry.relationships.withOffer(Optional.empty());
+        return true;
+    }
+
+    private Optional<Entry> addressedTransfer(UUID actor, UUID companionId, UUID offerId, long worldTick) {
+        var entry = companions.get(companionId);
+        return entry == null ? Optional.empty() : entry.relationships.offer()
+                .filter(offer -> offer.candidateId().equals(actor) && offer.id().equals(offerId)
+                        && isActiveTransfer(entry, offer, worldTick))
+                .map(offer -> entry);
+    }
+
+    private static boolean isActiveTransfer(Entry entry, CompanionRelationships.Offer offer, long worldTick) {
+        return entry.isAlive() && offer.isActive(worldTick) && offer.approvedOwner().isPresent()
+                && entry.skillState().ownerId().equals(offer.approvedOwner());
+    }
+
     public synchronized boolean acceptOwnership(UUID actor, UUID companionId, long worldTick) {
         var entry = companions.get(companionId);
         var offer = pendingOffer(actor, companionId, worldTick);
@@ -334,9 +392,40 @@ public final class CompanionRegistry {
                 || (owner.isEmpty() && !hasTamingTrust(entry, actor))) {
             return false;
         }
-        skills.changeOwner(companionId, Optional.of(actor));
-        entry.relationships = entry.relationships.withOffer(Optional.empty());
+        changeOwner(entry, Optional.of(actor));
         return true;
+    }
+
+    /** Releases only the ownership and skill state observed when the server offered confirmation. */
+    public synchronized boolean releaseOwnership(UUID actor, UUID companionId, CompanionSkillState expected) {
+        var entry = companions.get(companionId);
+        if (entry == null || entry.skillState() != expected || !entry.isOwnedBy(actor)) {
+            return false;
+        }
+        changeOwner(entry, Optional.empty());
+        return true;
+    }
+
+    /** The adapter checks the caller and publishes the resulting snapshot before removing world entities. */
+    public synchronized boolean removeCompanion(UUID companionId, CompanionSkillState expected) {
+        var entry = companions.get(companionId);
+        if (entry == null || entry.skillState() != expected) {
+            return false;
+        }
+        if (entry.entity != null) {
+            entityOwners.remove(entry.entity.entityId(), companionId);
+        }
+        selections.values().removeIf(companionId::equals);
+        skills.unregister(companionId);
+        companions.remove(companionId);
+        return true;
+    }
+
+    private void changeOwner(Entry entry, Optional<UUID> newOwner) {
+        var previousOwner = entry.skillState().ownerId();
+        skills.changeOwner(entry.id, newOwner);
+        previousOwner.ifPresent(previous -> selections.remove(previous, entry.id));
+        entry.relationships = entry.relationships.withOffer(Optional.empty());
     }
 
     public record Snapshot(int version, List<Companion> companions, Map<UUID, UUID> selections,
@@ -404,11 +493,12 @@ public final class CompanionRegistry {
     }
 
     private static boolean makeOffer(Entry entry, UUID candidate, Optional<UUID> owner, long worldTick) {
-        if (entry.relationships.offer().filter(offer -> worldTick < offer.expiresAt()).isPresent()) {
+        if (worldTick < 0 || worldTick > Long.MAX_VALUE - OWNERSHIP_OFFER_TICKS
+                || entry.relationships.offer().filter(offer -> worldTick < offer.expiresAt()).isPresent()) {
             return false;
         }
         var offer = new CompanionRelationships.Offer(candidate, owner, worldTick,
-                Math.addExact(worldTick, OWNERSHIP_OFFER_TICKS));
+                worldTick + OWNERSHIP_OFFER_TICKS);
         entry.relationships = entry.relationships.withOffer(Optional.of(offer));
         return true;
     }

@@ -123,6 +123,9 @@ final class BoryaRevival {
         UUID oldEntity = companion.lives().deaths().getLast().entityId();
         var plan = state.revivalPlan(companion.id()).orElseGet(() -> new Plan(oldEntity, Optional.empty(), Optional.empty()));
         UUID replacement = plan.replacement(companion.id());
+        if (state.isRemovedEntity(replacement)) {
+            return false;
+        }
         String tag = TAG_PREFIX + companion.id();
         Companion.Entity found = null;
         for (var world : server.getWorlds()) {
@@ -140,7 +143,11 @@ final class BoryaRevival {
             }
         }
         if (found != null) {
-            return finish(state, companion.id(), found, trigger, tick);
+            if (!finish(state, companion.id(), found, trigger, tick)) {
+                return false;
+            }
+            BoryaEmergencyStop.apply(BoryaFabric.loadedBorya(server, found), companion.routine().stopped());
+            return true;
         }
 
         Optional<Site> target = plan.target().or(() -> findTarget(server, state, companion.id(), plan));
@@ -169,6 +176,7 @@ final class BoryaRevival {
         if (entity instanceof MobEntity mob) {
             mob.setPersistent();
         }
+        BoryaEmergencyStop.apply(entity, companion.routine().stopped());
         if (!world.spawnEntity(entity)) {
             return false;
         }
@@ -228,11 +236,11 @@ final class BoryaRevival {
         }
         var floorPos = pos.down();
         var floor = world.getBlockState(floorPos);
-        return !unsafe(floor) && floor.isSideSolidFullSquare(world, floorPos, Direction.UP)
+        return !unsafeFloor(floor) && floor.isSideSolidFullSquare(world, floorPos, Direction.UP)
                 && world.getBlockState(pos).isAir() && world.getBlockState(pos.up()).isAir();
     }
 
-    private static boolean unsafe(BlockState state) {
+    static boolean unsafeFloor(BlockState state) {
         return !state.getFluidState().isEmpty() || state.isOf(Blocks.MAGMA_BLOCK) || state.isOf(Blocks.CACTUS)
                 || state.isOf(Blocks.CAMPFIRE) || state.isOf(Blocks.SOUL_CAMPFIRE) || state.isOf(Blocks.POWDER_SNOW);
     }

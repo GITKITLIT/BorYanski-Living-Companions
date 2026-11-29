@@ -1,5 +1,6 @@
 package dev.borya.companion;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -75,12 +76,21 @@ public record CompanionRelationships(Map<UUID, Bond> bonds, Optional<Offer> offe
         }
     }
 
-    public record Offer(UUID candidateId, Optional<UUID> approvedOwner, long offeredAt, long expiresAt) {
+    public record Offer(UUID candidateId, Optional<UUID> approvedOwner, long offeredAt, long expiresAt, UUID id) {
+        public Offer(UUID candidateId, Optional<UUID> approvedOwner, long offeredAt, long expiresAt) {
+            this(candidateId, approvedOwner, offeredAt, expiresAt, UUID.randomUUID());
+        }
+
         public Offer {
             Objects.requireNonNull(candidateId, "candidateId");
             Objects.requireNonNull(approvedOwner, "approvedOwner");
             if (offeredAt < 0 || expiresAt <= offeredAt || approvedOwner.equals(Optional.of(candidateId))) {
                 throw new IllegalArgumentException("Invalid ownership offer");
+            }
+            if (id == null) {
+                // Older world snapshots omitted the offer ID. Give them a stable ID across reloads.
+                String key = candidateId + ":" + approvedOwner.map(UUID::toString).orElse("") + ":" + offeredAt + ":" + expiresAt;
+                id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
             }
         }
 

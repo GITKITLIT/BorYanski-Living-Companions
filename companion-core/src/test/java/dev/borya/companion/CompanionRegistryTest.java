@@ -2,6 +2,7 @@ package dev.borya.companion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -236,6 +237,127 @@ final class CompanionRegistryTest {
         assertEquals(second.profile(), restored.find(second.id()).orElseThrow().profile());
         assertEquals(List.of("A"), restored.list(bob, CompanionCard.Filter.ALL, first.id().toString(), 0, 10)
                 .stream().map(CompanionCard::symbol).toList());
+    }
+
+    @Test
+    void transferRequiresCurrentInvitationAndRevokesOnlyThePreviousOwnersSelection() {
+        var registry = registry();
+        UUID owner = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        UUID stranger = UUID.randomUUID();
+        UUID id = create(registry, owner).id();
+        var recipientCompanion = create(registry, recipient);
+        assertTrue(registry.select(owner, id));
+        assertTrue(registry.select(recipient, recipientCompanion.id()));
+        registry.grantExperience(id, 4);
+        registry.grantPoints(id, 5);
+        assertTrue(registry.offerTransfer(owner, id, recipient, 100));
+        UUID firstOffer = registry.pendingOffer(recipient, id, 100).orElseThrow().id();
+        assertFalse(registry.cancelTransfer(stranger, id, 100));
+        assertFalse(registry.declineTransfer(stranger, id, firstOffer, 100));
+        assertTrue(registry.cancelTransfer(owner, id, 100));
+
+        assertTrue(registry.offerTransfer(owner, id, recipient, 100));
+        var saved = CompanionSnapshotCodec.decode(CompanionSnapshotCodec.encode(registry.snapshot()));
+        var restarted = CompanionRegistry.restore(COSTS, DEFAULT_POLICY, 2, saved);
+        var invitation = restarted.incomingTransfers(recipient, 101, 0, 4).getFirst();
+        assertEquals(id, invitation.companionId());
+        assertEquals(owner, invitation.ownerId());
+        assertNotEquals(firstOffer, invitation.offerId());
+        assertTrue(restarted.incomingTransfers(stranger, 101, 0, 4).isEmpty());
+        assertFalse(restarted.acceptTransfer(recipient, id, firstOffer, 101));
+        assertFalse(restarted.acceptTransfer(stranger, id, invitation.offerId(), 101));
+        var expired = CompanionRegistry.restore(COSTS, DEFAULT_POLICY, 2, saved);
+        assertFalse(expired.acceptTransfer(recipient, id, invitation.offerId(), 1300));
+
+        assertTrue(restarted.acceptTransfer(recipient, id, invitation.offerId(), 1299));
+        assertFalse(restarted.acceptTransfer(recipient, id, invitation.offerId(), 1299));
+        assertTrue(restarted.selected(owner).isEmpty());
+        assertEquals(recipientCompanion.id(), restarted.selected(recipient).orElseThrow().companionId());
+        var transferred = restarted.find(id).orElseThrow();
+        assertEquals(Optional.of(recipient), transferred.skills().ownerId());
+        assertEquals(5, transferred.skills().availablePoints());
+        assertEquals(4L, transferred.experience());
+        assertEquals(CompanionSkillRegistry.PurchaseResult.FORBIDDEN, restarted.purchase(owner, id, COMBAT));
+        assertEquals(CompanionSkillRegistry.PurchaseResult.PURCHASED, restarted.purchase(recipient, id, COMBAT));
+    }
+
+    @Test
+    void transferChecksCapacityAgainAndRecipientCanDeclineAnOffer() {
+        var registry = registry();
+        UUID owner = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        var companion = create(registry, owner);
+        assertTrue(registry.offerTransfer(owner, companion.id(), recipient, 1));
+        var offer = registry.pendingOffer(recipient, companion.id(), 2).orElseThrow();
+
+        create(registry, recipient);
+        create(registry, recipient);
+        assertFalse(registry.acceptTransfer(recipient, companion.id(), offer.id(), 2));
+        assertEquals(Optional.of(owner), registry.find(companion.id()).orElseThrow().skills().ownerId());
+        assertTrue(registry.declineTransfer(recipient, companion.id(), offer.id(), 2));
+        assertTrue(registry.incomingTransfers(recipient, 2, 0, 4).isEmpty());
+        assertFalse(registry.offerTransfer(owner, companion.id(), recipient, 3));
+    }
+
+    @Test
+    void releaseRevokesOwnerAndTransferWhilePreservingTheCompanionAcrossReload() {
+        var registry = registry();
+        UUID owner = UUID.randomUUID();
+        UUID candidate = UUID.randomUUID();
+        var body = new Companion.Entity(UUID.randomUUID(), OVERWORLD);
+        var companion = registry.createBound(UUID.randomUUID(), owner, Optional.of(owner), "Боря", body);
+        UUID id = companion.id();
+        registry.grantPoints(id, 3);
+        assertEquals(CompanionSkillRegistry.PurchaseResult.PURCHASED, registry.purchase(owner, id, COMBAT));
+        registry.grantExperience(id, 2);
+        assertTrue(registry.select(owner, id));
+        assertTrue(registry.offerTransfer(owner, id, candidate, 100));
+        UUID offer = registry.pendingOffer(candidate, id, 101).orElseThrow().id();
+        var preview = registry.find(id).orElseThrow();
+        assertFalse(registry.releaseOwnership(candidate, id, preview.skills()));
+        assertTrue(registry.releaseOwnership(owner, id, preview.skills()));
+        assertFalse(registry.releaseOwnership(owner, id, preview.skills()));
+        assertFalse(registry.acceptTransfer(candidate, id, offer, 102));
+
+        var serialized = CompanionSnapshotCodec.encode(registry.snapshot());
+        var restored = CompanionRegistry.restore(COSTS, DEFAULT_POLICY, 2, CompanionSnapshotCodec.decode(serialized));
+        var released = restored.findByEntity(body.entityId()).orElseThrow();
+        assertEquals(id, released.id());
+        assertEquals(preview.lives(), released.lives());
+        assertEquals(preview.profile(), released.profile());
+        assertEquals(preview.experience(), released.experience());
+        assertEquals(1, released.skills().availablePoints());
+        assertEquals(Set.of(COMBAT), released.skills().unlockedSkills());
+        assertTrue(released.skills().ownerId().isEmpty());
+        assertTrue(restored.selected(owner).isEmpty());
+        assertTrue(restored.incomingTransfers(candidate, 102, 0, 4).isEmpty());
+        assertFalse(restored.rename(owner, id, "Old owner's name"));
+        assertEquals(CompanionSkillRegistry.PurchaseResult.FORBIDDEN, restored.purchase(owner, id, COMBAT));
+    }
+
+    @Test
+    void releaseRequiresFreshConsentAfterBalanceChangesOrTheSameOwnerReturns() {
+        var registry = registry();
+        UUID owner = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID id = create(registry, owner).id();
+        var otherCompanion = create(registry, owner);
+        assertTrue(registry.select(owner, otherCompanion.id()));
+        var beforeGrant = registry.find(id).orElseThrow().skills();
+        registry.grantPoints(id, 1);
+        assertFalse(registry.releaseOwnership(owner, id, beforeGrant));
+
+        var beforeTransfer = registry.find(id).orElseThrow().skills();
+        assertTrue(registry.offerTransfer(owner, id, other, 100));
+        assertTrue(registry.acceptOwnership(other, id, 101));
+        assertTrue(registry.offerTransfer(other, id, owner, 102));
+        assertTrue(registry.acceptOwnership(owner, id, 103));
+        var current = registry.find(id).orElseThrow().skills();
+        assertEquals(beforeTransfer, current);
+        assertFalse(registry.releaseOwnership(owner, id, beforeTransfer));
+        assertTrue(registry.releaseOwnership(owner, id, current));
+        assertEquals(otherCompanion.id(), registry.selected(owner).orElseThrow().companionId());
     }
 
     @Test
