@@ -51,7 +51,7 @@ python3 scripts/lab.py e2e client2
 
 ```sh
 ./gradlew :companion-core:build :companion-fabric:build
-jar=companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.1.jar
+jar=companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.2.jar
 python3 scripts/lab.py start companion-offline-server --accept-eula --companion-jar "$jar"
 python3 scripts/lab.py start companion-client1 --companion-jar "$jar"
 python3 scripts/lab.py start companion-client2 --companion-jar "$jar"
@@ -91,7 +91,7 @@ python3 scripts/lab.py skill-purchase-report --mode lan \
 
 ```sh
 ./gradlew :companion-core:build :companion-fabric:build
-addon=companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.1.jar
+addon=companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.2.jar
 python3 scripts/lab.py prepare companion-client1 --companion-jar "$addon"
 python3 scripts/lab.py prepare companion-client2 --companion-jar "$addon"
 python3 scripts/lab.py start companion-server --companion-jar "$addon" --accept-eula

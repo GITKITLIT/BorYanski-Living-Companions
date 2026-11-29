@@ -2,8 +2,9 @@
 
 Впервые в проекте? Начните с [README_FIRST.md](README_FIRST.md).
 
-Разработка мода-компаньона для Minecraft 1.21.1 на Fabric. `companion-fabric` подключает к оригинальному Боре серверный реестр, команды `/boryan` и экран личных навыков на переназначаемой клавише `B`. Подготовка сборки и игровые проверки описаны в [ROADMAP.md](ROADMAP.md) и [PROGRESS.md](PROGRESS.md).
+Разработка мода-компаньона для Minecraft 1.21.1 на Fabric. `companion-fabric` подключает к оригинальному Боре серверный реестр, команды `/boryan` и экран личных навыков на переназначаемой клавише `M`. Подготовка сборки и игровые проверки описаны в [ROADMAP.md](ROADMAP.md) и [PROGRESS.md](PROGRESS.md).
 
+- [Играбельная контрольная сборка 0.2.0-alpha.2 и установка](releases/0.2.0-alpha.2/README.md)
 - [Инструменты](docs/TOOLING.md) и [настройка MCP](docs/MCP_SETUP.md)
 - [Тестовая среда](docs/TEST_ENVIRONMENT.md) и [команды стенда](docs/AUTOMATION.md)
 - [Визуальные проверки](docs/UI_TESTING.md) и [прогресс](PROGRESS.md)
