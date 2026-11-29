@@ -1,5 +1,6 @@
 package dev.borya.fabric.client;
 
+import dev.borya.fabric.client.BoryaHudSettings.Animation;
 import dev.borya.fabric.client.BoryaHudSettings.Background;
 import dev.borya.fabric.client.BoryaHudSettings.Layout;
 import dev.borya.fabric.client.BoryaHudSettings.Mode;
@@ -27,6 +28,7 @@ final class BoryaHudSettingsScreen extends Screen {
     private Position position;
     private Scale scale;
     private Background background;
+    private Animation animation;
     private boolean saveFailed;
     private int top;
     private int actionsY;
@@ -64,6 +66,7 @@ final class BoryaHudSettingsScreen extends Screen {
         } else {
             cycle("visibility", Visibility.values(), visibility, left, y, controlWidth, value -> visibility = value)
                     .setTooltip(Tooltip.of(label("visibility.hint")));
+            cycle("animation", Animation.values(), animation, left, y + step, controlWidth, value -> animation = value);
         }
 
         int buttonWidth = (controlWidth - 8) / 3;
@@ -75,7 +78,7 @@ final class BoryaHudSettingsScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.cancel"), button -> close())
                 .dimensions(left + buttonWidth + 4, actionsY, buttonWidth, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), button -> {
-            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background));
+            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background, animation));
             if (!saveFailed) {
                 close();
             }
@@ -99,6 +102,7 @@ final class BoryaHudSettingsScreen extends Screen {
         position = source.position();
         scale = source.scale();
         background = source.background();
+        animation = source.animation();
     }
 
     @Override

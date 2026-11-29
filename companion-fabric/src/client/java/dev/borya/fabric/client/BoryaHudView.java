@@ -31,7 +31,6 @@ final class BoryaHudView {
     private static final int BOTTOM_RESERVED = 78;
     private static final int EFFECTS_RESERVED = 54;
     private static final float MIN_DETAILED_SCALE = 0.55f;
-    private static final int HEALTH_TRANSITION_MS = 240;
     private static final int LOW_HEALTH_PERCENT = 25;
     private static final int INTERACTION_WINDOW_MS = 5_000;
     private final BoryaHudSettings settings;
@@ -155,11 +154,13 @@ final class BoryaHudView {
             clearCard();
             return;
         }
-        if (card == null || !card.id().equals(next.id()) || card.healthPercent() < 0 || next.healthPercent() < 0) {
+        int durationMs = settings.current().animation().durationMs;
+        if (durationMs == 0 || card == null || !card.id().equals(next.id())
+                || card.healthPercent() < 0 || next.healthPercent() < 0) {
             healthTransition = null;
         } else if (card.healthPercent() != next.healthPercent()) {
             long now = Util.getMeasuringTimeMs();
-            healthTransition = new HealthTransition(visualHealth(card, now), now);
+            healthTransition = new HealthTransition(visualHealth(card, now), now, durationMs);
         }
         card = next;
     }
@@ -320,10 +321,10 @@ final class BoryaHudView {
     }
 
     private float visualHealth(Card selected, long now) {
-        if (healthTransition == null) {
+        if (healthTransition == null || settings.current().animation().durationMs == 0) {
             return selected.healthPercent();
         }
-        float progress = Math.clamp((now - healthTransition.startedAt()) / (float) HEALTH_TRANSITION_MS, 0f, 1f);
+        float progress = Math.clamp((now - healthTransition.startedAt()) / (float) healthTransition.durationMs(), 0f, 1f);
         float eased = progress * progress * (3 - 2 * progress);
         return healthTransition.from() + (selected.healthPercent() - healthTransition.from()) * eased;
     }
@@ -353,5 +354,5 @@ final class BoryaHudView {
         return Text.translatable("hud.boryansk." + key, args);
     }
 
-    private record HealthTransition(float from, long startedAt) {}
+    private record HealthTransition(float from, long startedAt, int durationMs) {}
 }
