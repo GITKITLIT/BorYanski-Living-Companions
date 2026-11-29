@@ -1,6 +1,7 @@
 package dev.borya.companion;
 
 import dev.borya.companion.CompanionSkillRegistry.PurchaseResult;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,7 +17,9 @@ import java.util.UUID;
 public final class CompanionRegistry {
     public static final int EXPERIENCE_PER_SKILL_POINT = 5;
     public static final int MAX_FAVORITES = 64;
-    private static final int SNAPSHOT_VERSION = 1;
+    private static final int SNAPSHOT_VERSION = 2;
+    /** Version 1 snapshots predate mod IDs and are migrated deterministically on restore. */
+    private static final int LEGACY_SNAPSHOT_VERSION = 1;
     private static final long OWNERSHIP_OFFER_TICKS = 1_200;
 
     private final CompanionSkillRegistry skills;
@@ -27,6 +30,8 @@ public final class CompanionRegistry {
     private final Map<UUID, Selection> selections = new HashMap<>();
     private final Map<UUID, Set<UUID>> favorites = new HashMap<>();
     private boolean legacySkillsImported;
+    private CompanionIds ids = new CompanionIds();
+    private boolean idsMigrated;
 
     public CompanionRegistry(Map<String, Integer> skillCosts, CompanionLives.Policy defaultLifePolicy, int ownerLimit) {
         skills = new CompanionSkillRegistry(skillCosts);
@@ -67,13 +72,55 @@ public final class CompanionRegistry {
             Optional<Companion.Entity> entity, CompanionProfile profile) {
         var companion = new Companion(new CompanionSkillState(companionId, ownerId, 0, Set.of()), creatorId, name,
                 entity, 0, CompanionLives.initial(defaultLifePolicy), profile, CompanionRelationships.empty());
-        register(companion);
+        if (companions.containsKey(companionId) || (entity.isPresent() && !canBindEntity(companionId, entity.get()))) {
+            throw new IllegalArgumentException("Duplicate companion or entity UUID: " + companionId);
+        }
+        ids.issue(companionId, companion.name());
+        try {
+            register(companion);
+        } catch (RuntimeException failure) {
+            ids.retire(companionId);
+            throw failure;
+        }
         return companion;
     }
 
     /** Trusted server lookup. Use public cards and player-specific projections for clients. */
     public synchronized Optional<Companion> find(UUID companionId) {
         return Optional.ofNullable(companions.get(companionId)).map(Entry::snapshot);
+    }
+
+    /** The permanent player-facing ID ({@code Botya1}, {@code Мурка2}, {@code Борянский хан3}). */
+    public synchronized Optional<String> modId(UUID companionId) {
+        return ids.idOf(companionId);
+    }
+
+    /** True when restoring a version 1 snapshot assigned permanent mod IDs that must now be persisted. */
+    public synchronized boolean idsMigrated() {
+        return idsMigrated;
+    }
+
+    /** Resolves user-entered mod ID (case/whitespace/NFC-insensitive) to internal UUID. Raw UUIDs never resolve. */
+    public synchronized Optional<UUID> resolve(String modId) {
+        return ids.resolve(modId);
+    }
+
+    public synchronized Optional<Companion> findByModId(String modId) {
+        return ids.resolve(modId).flatMap(this::find);
+    }
+
+    /** Tab-completion candidates: mod IDs matching {@code prefix} among the viewer's visible companions. */
+    public synchronized List<String> suggestModIds(UUID viewer, CompanionCard.Filter filter, String prefix, int limit) {
+        Objects.requireNonNull(viewer, "viewer");
+        var visible = companions.values().stream()
+                .filter(entry -> matchesEntry(entry, filter, viewer))
+                .map(entry -> entry.id).toList();
+        return ids.suggest(visible, prefix, limit);
+    }
+
+    /** Tab-completion candidates: mod IDs matching {@code prefix} among an explicit candidate UUID collection. */
+    public synchronized List<String> suggestModIds(Collection<UUID> candidates, String prefix, int limit) {
+        return ids.suggest(candidates, prefix, limit);
     }
 
     /** Looks up a currently bound physical UUID without loading a chunk. */
@@ -232,24 +279,26 @@ public final class CompanionRegistry {
             return List.of();
         }
         String needle = query.text().strip().toLowerCase(Locale.ROOT);
+        String needleKey = needle.isEmpty() ? "" : CompanionIds.key(needle);
         var entries = query.favoritesOnly() ? favorites.getOrDefault(viewer, Set.of()).stream().map(companions::get)
                 : companions.values().stream();
         var dimension = query.dimension().orElse(null);
-        return entries.map(entry -> entry.card(viewer))
-                .filter(card -> matches(card, query.filter(), viewer))
-                .filter(card -> dimension == null || dimension.matches(card.dimension()))
-                .filter(card -> card.name().toLowerCase(Locale.ROOT).contains(needle)
-                        || card.companionId().toString().contains(needle))
-                .filter(card -> matchesLifeFilter(card, query))
+        return entries.filter(Objects::nonNull)
+                .filter(entry -> matchesEntry(entry, query.filter(), viewer))
+                .filter(entry -> dimension == null || dimension.matches(Optional.ofNullable(entry.entity).map(Companion.Entity::dimension)))
+                .filter(entry -> needle.isEmpty()
+                        || entry.name.toLowerCase(Locale.ROOT).contains(needle)
+                        || ids.keyOf(entry.id).map(key -> key.contains(needleKey)).orElse(false))
+                .filter(entry -> matchesLifeFilter(entry, query))
+                .map(entry -> entry.card(viewer))
                 .sorted(query.order().comparator()).skip(offset).limit(limit).toList();
     }
 
-    private boolean matchesLifeFilter(CompanionCard card, CompanionCard.Query query) {
-        if (query.lifeFilter() == CompanionCard.LifeFilter.NEEDS_HELP && card.status() == CompanionLives.Status.ALIVE) {
-            var binding = companions.get(card.companionId()).entity;
-            return binding != null && query.lowHealth().test(binding);
+    private static boolean matchesLifeFilter(Entry entry, CompanionCard.Query query) {
+        if (query.lifeFilter() == CompanionCard.LifeFilter.NEEDS_HELP && entry.lives.status() == CompanionLives.Status.ALIVE) {
+            return entry.entity != null && query.lowHealth().test(entry.entity);
         }
-        return query.lifeFilter().matches(card.status());
+        return query.lifeFilter().matches(entry.lives.status());
     }
 
     public synchronized boolean select(UUID viewer, UUID companionId) {
@@ -483,6 +532,7 @@ public final class CompanionRegistry {
         favorites.values().removeIf(marked -> marked.remove(companionId) && marked.isEmpty());
         skills.unregister(companionId);
         companions.remove(companionId);
+        ids.retire(companionId);
         return true;
     }
 
@@ -493,8 +543,9 @@ public final class CompanionRegistry {
         entry.relationships = entry.relationships.withOffer(Optional.empty());
     }
 
+    /** {@code ids} is null only in a version 1 snapshot written before mod IDs existed. */
     public record Snapshot(int version, List<Companion> companions, Map<UUID, UUID> selections,
-            boolean legacySkillsImported, Map<UUID, Set<UUID>> favorites) {
+            boolean legacySkillsImported, Map<UUID, Set<UUID>> favorites, CompanionIds.State ids) {
         public Snapshot {
             companions = List.copyOf(companions);
             selections = Map.copyOf(selections);
@@ -504,8 +555,13 @@ public final class CompanionRegistry {
         }
 
         public Snapshot(int version, List<Companion> companions, Map<UUID, UUID> selections,
+                boolean legacySkillsImported, Map<UUID, Set<UUID>> favorites) {
+            this(version, companions, selections, legacySkillsImported, favorites, null);
+        }
+
+        public Snapshot(int version, List<Companion> companions, Map<UUID, UUID> selections,
                 boolean legacySkillsImported) {
-            this(version, companions, selections, legacySkillsImported, Map.of());
+            this(version, companions, selections, legacySkillsImported, Map.of(), null);
         }
     }
 
@@ -513,16 +569,17 @@ public final class CompanionRegistry {
         var records = companions.values().stream().map(Entry::snapshot).sorted(Comparator.comparing(Companion::id)).toList();
         var selectedIds = new HashMap<UUID, UUID>();
         selections.forEach((viewer, selection) -> selectedIds.put(viewer, selection.companionId()));
-        return new Snapshot(SNAPSHOT_VERSION, records, selectedIds, legacySkillsImported, favorites);
+        return new Snapshot(SNAPSHOT_VERSION, records, selectedIds, legacySkillsImported, favorites, ids.state());
     }
 
     public static CompanionRegistry restore(Map<String, Integer> skillCosts, CompanionLives.Policy defaultLifePolicy,
             int ownerLimit, Snapshot snapshot) {
-        if (snapshot.version() != SNAPSHOT_VERSION) {
+        if (snapshot.version() != SNAPSHOT_VERSION && snapshot.version() != LEGACY_SNAPSHOT_VERSION) {
             throw new IllegalArgumentException("Unsupported companion snapshot version: " + snapshot.version());
         }
         var registry = new CompanionRegistry(skillCosts, defaultLifePolicy, ownerLimit);
         snapshot.companions().forEach(registry::register);
+        registry.restoreIds(snapshot);
         snapshot.selections().forEach((viewer, target) -> {
             if (!registry.select(viewer, target)) {
                 throw new IllegalArgumentException("Selection references an unknown companion: " + target);
@@ -538,6 +595,27 @@ public final class CompanionRegistry {
         });
         registry.legacySkillsImported = snapshot.legacySkillsImported();
         return registry;
+    }
+
+    /** Version 2 carries the ID ledger; version 1 assigns permanent IDs once in UUID order. */
+    private void restoreIds(Snapshot snapshot) {
+        if (snapshot.version() == LEGACY_SNAPSHOT_VERSION) {
+            if (snapshot.ids() != null) {
+                throw new IllegalArgumentException("Legacy snapshot cannot carry companion IDs");
+            }
+            var legacy = companions.values().stream().sorted(Comparator.comparing(entry -> entry.id))
+                    .map(entry -> Map.entry(entry.id, entry.name)).toList();
+            ids.migrate(legacy);
+            idsMigrated = !legacy.isEmpty();
+            return;
+        }
+        if (snapshot.ids() == null) {
+            throw new IllegalArgumentException("Missing companion ID ledger");
+        }
+        ids = CompanionIds.restore(snapshot.ids());
+        if (ids.size() != companions.size() || !companions.keySet().stream().allMatch(ids::hasId)) {
+            throw new IllegalArgumentException("Companion IDs do not match the registered companions");
+        }
     }
 
     private void register(Companion companion) {
@@ -557,13 +635,13 @@ public final class CompanionRegistry {
                 .filter(entry -> entry.lives.status() != CompanionLives.Status.ARCHIVED).count() < ownerLimit;
     }
 
-    private static boolean matches(CompanionCard card, CompanionCard.Filter filter, UUID viewer) {
+    private static boolean matchesEntry(Entry entry, CompanionCard.Filter filter, UUID viewer) {
         return switch (filter) {
             case ALL -> true;
-            case MINE -> card.ownerId().equals(Optional.of(viewer));
-            case UNOWNED -> card.ownerId().isEmpty();
-            case REVIVING -> CompanionCard.LifeFilter.REVIVING.matches(card.status());
-            case ARCHIVED -> CompanionCard.LifeFilter.ARCHIVED.matches(card.status());
+            case MINE -> entry.isOwnedBy(viewer);
+            case UNOWNED -> entry.skillState().ownerId().isEmpty();
+            case REVIVING -> CompanionCard.LifeFilter.REVIVING.matches(entry.lives.status());
+            case ARCHIVED -> CompanionCard.LifeFilter.ARCHIVED.matches(entry.lives.status());
         };
     }
 
@@ -583,9 +661,13 @@ public final class CompanionRegistry {
     }
 
     private boolean canBind(Entry entry, Companion.Entity entity) {
+        return canBindEntity(entry.id, entity);
+    }
+
+    private boolean canBindEntity(UUID companionId, Companion.Entity entity) {
         UUID entityId = entity.entityId();
         UUID assigned = entityOwners.get(entityId);
-        return !entry.id.equals(entityId) && (assigned == null || assigned.equals(entry.id));
+        return !companionId.equals(entityId) && (assigned == null || assigned.equals(companionId));
     }
 
     private void bind(Entry entry, Companion.Entity entity) {
@@ -629,9 +711,9 @@ public final class CompanionRegistry {
         }
 
         private CompanionCard card(UUID viewer) {
-            return new CompanionCard(id, name, profile.appearance().symbol(), skillState().ownerId(),
-                    Optional.ofNullable(entity).map(Companion.Entity::dimension), lives.status(), lives.displayedLives(),
-                    isSelected(viewer, id));
+            return new CompanionCard(id, ids.idOf(id).orElseThrow(), name, profile.appearance().symbol(),
+                    skillState().ownerId(), Optional.ofNullable(entity).map(Companion.Entity::dimension),
+                    lives.status(), lives.displayedLives(), isSelected(viewer, id));
         }
 
         private Companion snapshot() {
