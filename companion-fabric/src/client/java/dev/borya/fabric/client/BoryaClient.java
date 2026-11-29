@@ -48,7 +48,7 @@ public final class BoryaClient implements ClientModInitializer {
                     continue;
                 }
                 if (ClientPlayNetworking.canSend(Request.ID)) {
-                    client.setScreen(new BoryaSkillsScreen(hudSettings));
+                    client.setScreen(new BoryaSkillsScreen(hudSettings, hud::interactedWith));
                 } else {
                     client.player.sendMessage(Text.translatable("screen.boryansk.skills.server_unavailable"), true);
                 }

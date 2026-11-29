@@ -33,9 +33,12 @@ final class BoryaHudView {
     private static final float MIN_DETAILED_SCALE = 0.55f;
     private static final int HEALTH_TRANSITION_MS = 240;
     private static final int LOW_HEALTH_PERCENT = 25;
+    private static final int INTERACTION_WINDOW_MS = 5_000;
     private final BoryaHudSettings settings;
     private Visibility visibility;
     private Boolean visibilityOverride;
+    private UUID interactionTarget;
+    private long interactionUntil;
     private UUID subscription;
     private Card card;
     private HealthTransition healthTransition;
@@ -54,6 +57,13 @@ final class BoryaHudView {
             player.sendMessage(message("server_unavailable"), true);
             return;
         }
+        if (visibility == Visibility.INTERACTION) {
+            boolean dismissed = interactionTarget != null;
+            clearInteraction();
+            updateSubscription(client);
+            player.sendMessage(message(dismissed ? "disabled" : "interaction_only"), true);
+            return;
+        }
         boolean enabled = !isVisible();
         visibilityOverride = enabled;
         updateSubscription(client);
@@ -62,7 +72,28 @@ final class BoryaHudView {
 
     void tick(MinecraftClient client) {
         refreshVisibility();
+        if (interactionTarget != null) {
+            long now = Util.getMeasuringTimeMs();
+            if (interactionUntil == 0 && client.player != null && client.currentScreen == null) {
+                interactionUntil = now + INTERACTION_WINDOW_MS;
+            } else if (interactionUntil != 0 && now >= interactionUntil) {
+                clearInteraction();
+            }
+        }
         updateSubscription(client);
+    }
+
+    void interactedWith(UUID companionId) {
+        refreshVisibility();
+        if (visibility == Visibility.INTERACTION) {
+            interactionTarget = companionId;
+            interactionUntil = 0;
+        }
+    }
+
+    private void clearInteraction() {
+        interactionTarget = null;
+        interactionUntil = 0;
     }
 
     private void refreshVisibility() {
@@ -70,6 +101,7 @@ final class BoryaHudView {
         if (current != visibility) {
             visibility = current;
             visibilityOverride = null;
+            clearInteraction();
         }
     }
 
@@ -79,7 +111,11 @@ final class BoryaHudView {
             clearCard();
             return;
         }
-        boolean requested = visibility == Visibility.AUTOMATIC || Boolean.TRUE.equals(visibilityOverride);
+        boolean requested = switch (visibility) {
+            case MANUAL -> Boolean.TRUE.equals(visibilityOverride);
+            case AUTOMATIC -> true;
+            case INTERACTION -> interactionTarget != null;
+        };
         if (requested == (subscription != null)) {
             return;
         }
@@ -90,10 +126,11 @@ final class BoryaHudView {
     }
 
     private boolean isVisible() {
-        if (visibilityOverride != null) {
-            return visibilityOverride;
-        }
-        return visibility == Visibility.AUTOMATIC && needsAttention(card);
+        return switch (visibility) {
+            case MANUAL -> Boolean.TRUE.equals(visibilityOverride);
+            case AUTOMATIC -> visibilityOverride == null ? needsAttention(card) : visibilityOverride;
+            case INTERACTION -> card != null && card.id().equals(interactionTarget) && interactionUntil != 0;
+        };
     }
 
     private static boolean needsAttention(Card card) {
@@ -125,6 +162,7 @@ final class BoryaHudView {
     void reset() {
         subscription = null;
         visibilityOverride = null;
+        clearInteraction();
         clearCard();
     }
 

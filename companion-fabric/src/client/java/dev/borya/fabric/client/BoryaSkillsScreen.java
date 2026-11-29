@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -55,6 +56,7 @@ final class BoryaSkillsScreen extends Screen {
     private static final int HUD_OPTIONS_WIDTH = 110;
 
     private final BoryaHudSettings hudSettings;
+    private final Consumer<UUID> onInteraction;
     private final Map<String, ClickableWidget> buttons = new HashMap<>();
     private String focusKey;
     private TextFieldWidget searchField;
@@ -70,6 +72,7 @@ final class BoryaSkillsScreen extends Screen {
     private SearchCriteria submittedSearch = appliedSearch;
     private View view;
     private UUID pending;
+    private UUID pendingTarget;
     private long sentAt;
     private boolean opened;
     private boolean needsLayout;
@@ -82,9 +85,10 @@ final class BoryaSkillsScreen extends Screen {
     private int detailsX;
     private int detailsWidth;
 
-    BoryaSkillsScreen(BoryaHudSettings hudSettings) {
+    BoryaSkillsScreen(BoryaHudSettings hudSettings, Consumer<UUID> onInteraction) {
         super(label("title"));
         this.hudSettings = hudSettings;
+        this.onInteraction = onInteraction;
     }
 
     @Override
@@ -134,6 +138,7 @@ final class BoryaSkillsScreen extends Screen {
     public void tick() {
         if (pending != null && Util.getMeasuringTimeMs() - sentAt >= REPLY_TIMEOUT_MS) {
             pending = null;
+            pendingTarget = null;
             view = null;
             skillPage = 0;
             status = label("timeout");
@@ -153,10 +158,10 @@ final class BoryaSkillsScreen extends Screen {
             return;
         }
         var ticket = UUID.randomUUID();
-        send(ticket, payload(ticket, page, action, target, skill, search), search);
+        send(ticket, payload(ticket, page, action, target, skill, search), search, target);
     }
 
-    private void send(UUID ticket, CustomPayload payload, SearchCriteria search) {
+    private void send(UUID ticket, CustomPayload payload, SearchCriteria search, UUID target) {
         if (!ClientPlayNetworking.canSend(payload.getId())) {
             view = null;
             skillPage = 0;
@@ -165,6 +170,7 @@ final class BoryaSkillsScreen extends Screen {
             return;
         }
         pending = ticket;
+        pendingTarget = target;
         submittedSearch = search;
         sentAt = Util.getMeasuringTimeMs();
         status = label("loading");
@@ -209,7 +215,9 @@ final class BoryaSkillsScreen extends Screen {
             return;
         }
         UUID previous = selectedId();
+        UUID target = pendingTarget;
         pending = null;
+        pendingTarget = null;
         switch (reply.result()) {
             case THROTTLED -> status = label("result.throttled");
             case WORLD_UNAVAILABLE -> {
@@ -227,6 +235,12 @@ final class BoryaSkillsScreen extends Screen {
                     case VIEWED, SELECTED -> null;
                     default -> label("result." + reply.result().name().toLowerCase(Locale.ROOT));
                 };
+            }
+        }
+        if (target != null && target.equals(selectedId())) {
+            switch (reply.result()) {
+                case SELECTED, PURCHASED, RECALLED, STOPPED, STOP_CLEARED -> onInteraction.accept(target);
+                default -> { }
             }
         }
         if (!Objects.equals(previous, selectedId())) {
@@ -386,7 +400,7 @@ final class BoryaSkillsScreen extends Screen {
         var ticket = UUID.randomUUID();
         var request = new FavoriteRequest(catalogRequest(ticket, page(), appliedSearch), id,
                 !visibleFavorites.contains(id));
-        send(ticket, request, appliedSearch);
+        send(ticket, request, appliedSearch, null);
     }
 
     private void refresh() {
@@ -505,7 +519,7 @@ final class BoryaSkillsScreen extends Screen {
         var ticket = UUID.randomUUID();
         var view = new Request(ticket, page(), Action.VIEW, Optional.empty(), Optional.empty());
         var request = new QuickActionRequest(filteredCatalogRequest(view, appliedSearch), target, action);
-        send(ticket, request, appliedSearch);
+        send(ticket, request, appliedSearch, target);
     }
 
     private void changeSkillPage(int page) {
