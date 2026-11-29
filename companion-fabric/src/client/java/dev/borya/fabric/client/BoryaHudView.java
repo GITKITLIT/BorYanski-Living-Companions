@@ -1,6 +1,7 @@
 package dev.borya.fabric.client;
 
 import dev.borya.companion.CompanionLives.Status;
+import dev.borya.fabric.client.BoryaHudSettings.Mode;
 import dev.borya.fabric.network.CompanionHudPackets.Card;
 import dev.borya.fabric.network.CompanionHudPackets.Control;
 import dev.borya.fabric.network.CompanionHudPackets.Update;
@@ -9,15 +10,31 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.scoreboard.ScoreboardDisplaySlot;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
 
 final class BoryaHudView {
     private static final int MARGIN = 8;
-    private static final int CARD_HEIGHT = 38;
+    private static final int COMPACT_HEIGHT = 38;
+    private static final int DETAILED_HEIGHT = 69;
+    private static final int MAX_CARD_WIDTH = 172;
+    private static final int TEXT_LEFT = 7;
+    private static final int TEXT_RIGHT_PADDING = 6;
+    private static final int ID_COLOR = 0xFFC6BEB2;
+    private static final int NAME_COLOR = 0xFFEACB97;
+    private static final int STATUS_COLOR = 0xFFF2EDE5;
+    private static final int VITALS_COLOR = 0xFFE5DCD0;
+    private static final Identifier HEART = Identifier.ofVanilla("hud/heart/full");
     private static final int BOTTOM_RESERVED = 78;
+    private static final int EFFECTS_RESERVED = 54;
+    private static final float MIN_DETAILED_SCALE = 0.55f;
+    private static final int HEALTH_TRANSITION_MS = 240;
     private final BoryaHudSettings settings;
     private UUID subscription;
     private Card card;
+    private HealthTransition healthTransition;
 
     BoryaHudView(BoryaHudSettings settings) {
         this.settings = settings;
@@ -35,21 +52,38 @@ final class BoryaHudView {
         }
         boolean enabled = subscription == null;
         var id = enabled ? UUID.randomUUID() : subscription;
-        card = null;
+        clearCard();
         subscription = enabled ? id : null;
         ClientPlayNetworking.send(new Control(id, enabled));
         player.sendMessage(message(enabled ? "enabled" : "disabled"), true);
     }
 
     void accept(Update update) {
-        if (update.subscription().equals(subscription)) {
-            card = update.card().orElse(null);
+        if (!update.subscription().equals(subscription)) {
+            return;
         }
+        var next = update.card().orElse(null);
+        if (next == null) {
+            clearCard();
+            return;
+        }
+        if (card == null || !card.id().equals(next.id()) || card.healthPercent() < 0 || next.healthPercent() < 0) {
+            healthTransition = null;
+        } else if (card.healthPercent() != next.healthPercent()) {
+            long now = Util.getMeasuringTimeMs();
+            healthTransition = new HealthTransition(visualHealth(card, now), now);
+        }
+        card = next;
     }
 
     void reset() {
         subscription = null;
+        clearCard();
+    }
+
+    private void clearCard() {
         card = null;
+        healthTransition = null;
     }
 
     void render(MinecraftClient client, DrawContext context) {
@@ -63,58 +97,155 @@ final class BoryaHudView {
             return;
         }
         var layout = settings.current();
-        float scale = Math.min(layout.scale().percent / 100f, (screenWidth - 24) / 200f);
-        int width = Math.min(172, Math.max(100, (int) ((screenWidth - 24) / (2 * scale))));
-        int drawnWidth = (int) Math.ceil(width * scale);
-        int drawnHeight = (int) Math.ceil(CARD_HEIGHT * scale);
-        int x = switch (layout.position()) {
-            case TOP_RIGHT, BOTTOM_RIGHT -> screenWidth - drawnWidth - MARGIN;
-            default -> MARGIN;
+        boolean detailed = layout.mode() == Mode.DETAILED;
+        int cardHeight = detailed ? DETAILED_HEIGHT : COMPACT_HEIGHT;
+        float preferredScale = layout.scale().percent / 100f;
+        float scale;
+        int width;
+        boolean alignRight = switch (layout.position()) {
+            case TOP_RIGHT, BOTTOM_RIGHT -> true;
+            default -> false;
         };
+        int minY = MARGIN;
+        if (detailed) {
+            if (client.options.playerListKey.isPressed()) {
+                return;
+            }
+            alignRight = alignRight && !hasSidebar(client);
+            if (alignRight && !client.player.getStatusEffects().isEmpty()) {
+                if (screenHeight - BOTTOM_RESERVED - EFFECTS_RESERVED >= cardHeight * MIN_DETAILED_SCALE) {
+                    minY = EFFECTS_RESERVED;
+                } else {
+                    alignRight = false;
+                }
+            }
+            // Keep the detailed panel outside the crosshair, hotbar and status-effect area.
+            width = MAX_CARD_WIDTH;
+            scale = Math.min(preferredScale, (screenWidth / 2f - 2 * MARGIN) / width);
+            scale = Math.min(scale, (screenHeight - BOTTOM_RESERVED - minY) / (float) cardHeight);
+            if (scale < MIN_DETAILED_SCALE) {
+                return;
+            }
+        } else {
+            scale = Math.min(preferredScale, (screenWidth - 24) / 200f);
+            width = Math.min(MAX_CARD_WIDTH, Math.max(100, (int) ((screenWidth - 24) / (2 * scale))));
+        }
+        int drawnWidth = (int) Math.ceil(width * scale);
+        int drawnHeight = (int) Math.ceil(cardHeight * scale);
+        int x = alignRight ? screenWidth - drawnWidth - MARGIN : MARGIN;
+        int bottomY = Math.max(minY, screenHeight - drawnHeight - BOTTOM_RESERVED);
         int y = switch (layout.position()) {
-            case LEFT -> screenHeight / 3 + 12;
-            case TOP_LEFT, TOP_RIGHT -> MARGIN;
-            case BOTTOM_LEFT, BOTTOM_RIGHT -> Math.max(MARGIN, screenHeight - drawnHeight - BOTTOM_RESERVED);
+            case LEFT -> detailed ? Math.min(screenHeight / 3 + 12, bottomY) : screenHeight / 3 + 12;
+            case TOP_LEFT, TOP_RIGHT -> minY;
+            case BOTTOM_LEFT, BOTTOM_RIGHT -> bottomY;
         };
         var matrices = context.getMatrices();
         matrices.push();
         try {
             matrices.translate(x, y, 0);
             matrices.scale(scale, scale, 1);
-            renderCard(context, client.textRenderer, selected, width, layout.background().color);
+            renderFrame(context, width, cardHeight, layout.background().color);
+            if (detailed) {
+                renderDetailed(context, client.textRenderer, selected, width,
+                        visualHealth(selected, Util.getMeasuringTimeMs()));
+            } else {
+                renderCompact(context, client.textRenderer, selected, width);
+            }
         } finally {
             matrices.pop();
         }
     }
 
-    private static void renderCard(DrawContext context, TextRenderer font, Card selected, int width, int background) {
-        int left = 7;
-        int right = width - 6;
-        int available = right - left;
-
-        if (background != 0) {
-            context.fill(0, 0, width, CARD_HEIGHT, background);
+    private static boolean hasSidebar(MinecraftClient client) {
+        var scoreboard = client.player.getScoreboard();
+        var team = client.player.getScoreboardTeam();
+        if (team != null) {
+            var slot = ScoreboardDisplaySlot.fromFormatting(team.getColor());
+            if (slot != null && scoreboard.getObjectiveForSlot(slot) != null) {
+                return true;
+            }
         }
-        context.fill(0, 0, 2, CARD_HEIGHT, 0xFF927250);
+        return scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) != null;
+    }
+
+    private static void renderFrame(DrawContext context, int width, int height, int background) {
+        if (background != 0) {
+            context.fill(0, 0, width, height, background);
+        }
+        context.fill(0, 0, 2, height, 0xFF927250);
+    }
+
+    private static void renderCompact(DrawContext context, TextRenderer font, Card selected, int width) {
+        int right = width - TEXT_RIGHT_PADDING;
+        int available = right - TEXT_LEFT;
         String uuid = selected.id().toString();
         String suffix = uuid.substring(uuid.length() - 8);
         int suffixWidth = font.getWidth(suffix);
-        draw(context, font, selected.name(), left, 5, available - suffixWidth - 7, 0xFFEACB97);
-        context.drawTextWithShadow(font, suffix, right - suffixWidth, 5, 0xFFC6BEB2);
+        draw(context, font, selected.name(), TEXT_LEFT, 5, available - suffixWidth - 7, NAME_COLOR);
+        context.drawTextWithShadow(font, suffix, right - suffixWidth, 5, ID_COLOR);
 
-        var status = selected.status() == Status.ALIVE && selected.stopped()
-                ? message("stopped") : BoryaClient.lifeStatus(selected.status());
-        draw(context, font, status.getString(), left, 16, available, 0xFFF2EDE5);
-        String lives = selected.lives() < 0 ? "∞" : Integer.toString(selected.lives());
+        draw(context, font, status(selected).getString(), TEXT_LEFT, 16, available, STATUS_COLOR);
+        String lives = lives(selected);
         var vitals = selected.healthPercent() >= 0 ? message("vitals", lives, selected.healthPercent())
                 : message("lives", lives);
+        drawFitted(context, font, vitals, TEXT_LEFT, 27, available, VITALS_COLOR);
+    }
+
+    private static void renderDetailed(DrawContext context, TextRenderer font, Card selected, int width,
+                                       float visualHealth) {
+        int right = width - TEXT_RIGHT_PADDING;
+        int available = right - TEXT_LEFT;
+        draw(context, font, selected.name(), TEXT_LEFT, 5, available, NAME_COLOR);
+        drawFitted(context, font, Text.literal(selected.id().toString()), TEXT_LEFT, 16, available, ID_COLOR);
+        context.fill(TEXT_LEFT, 27, right, 28, 0x88927250);
+        drawFitted(context, font, status(selected), TEXT_LEFT, 31, available, STATUS_COLOR);
+        drawFitted(context, font, message("lives", lives(selected)), TEXT_LEFT, 42, available, VITALS_COLOR);
+
+        context.drawGuiTexture(HEART, TEXT_LEFT, 53, 9, 9);
+        var health = selected.healthPercent() < 0 ? message("health_unavailable")
+                : message("health", selected.healthPercent());
+        drawFitted(context, font, health, TEXT_LEFT + 13, 53, available - 13, VITALS_COLOR);
+        if (selected.healthPercent() >= 0) {
+            renderMeter(context, TEXT_LEFT, 63, available, visualHealth / 100f);
+        }
+    }
+
+    private static void renderMeter(DrawContext context, int x, int y, int width, float fraction) {
+        context.fill(x, y, x + width, y + 3, 0xCC100C0C);
+        int filled = Math.round(width * fraction);
+        if (filled > 0) {
+            context.fill(x, y, x + filled, y + 3, 0xFFC65148);
+            context.fill(x, y, x + filled, y + 1, 0xFFE97768);
+        }
+    }
+
+    private static Text status(Card selected) {
+        return selected.status() == Status.ALIVE && selected.stopped()
+                ? message("stopped") : BoryaClient.lifeStatus(selected.status());
+    }
+
+    private static String lives(Card selected) {
+        return selected.lives() < 0 ? "∞" : Integer.toString(selected.lives());
+    }
+
+    private float visualHealth(Card selected, long now) {
+        if (healthTransition == null) {
+            return selected.healthPercent();
+        }
+        float progress = Math.clamp((now - healthTransition.startedAt()) / (float) HEALTH_TRANSITION_MS, 0f, 1f);
+        float eased = progress * progress * (3 - 2 * progress);
+        return healthTransition.from() + (selected.healthPercent() - healthTransition.from()) * eased;
+    }
+
+    private static void drawFitted(DrawContext context, TextRenderer font, Text text, int x, int y,
+                                   int width, int color) {
         var matrices = context.getMatrices();
-        float fit = Math.min(1f, available / (float) Math.max(1, font.getWidth(vitals)));
+        float fit = Math.min(1f, width / (float) Math.max(1, font.getWidth(text)));
         matrices.push();
         try {
-            matrices.translate(left, 27, 0);
+            matrices.translate(x, y, 0);
             matrices.scale(fit, fit, 1);
-            context.drawTextWithShadow(font, vitals, 0, 0, 0xFFE5DCD0);
+            context.drawTextWithShadow(font, text, 0, 0, color);
         } finally {
             matrices.pop();
         }
@@ -130,4 +261,6 @@ final class BoryaHudView {
     private static Text message(String key, Object... args) {
         return Text.translatable("hud.boryansk." + key, args);
     }
+
+    private record HealthTransition(float from, long startedAt) {}
 }
