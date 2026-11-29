@@ -21,6 +21,8 @@
 
 Сравнение Verity и AI Companion содержит проверенные пути чата, STT и TTS, а также критерии переноса на Fabric и двух клиентов. Начинайте подключение с `CompanionDialogue`, `AiRouter` и `SpeechService`, описанных в отчёте. [Разбор](docs/DIALOGUE_VOICE_RESEARCH.md)
 
+В `codex/server-dialogue` серверный текстовый диалог подключён к существующему ядру. Настройте локальный провайдер и проверьте разговоры с полученным JAR. Дальнейшая работа по B09 включает долговременную историю, а B13–B14 покрывают отдельные задачи голоса. [Установка](releases/0.2.0-alpha.3/README.md) · [Команды](COMMANDS.md#текстовый-разговор)
+
 ## Стенд
 
 Linux, JDK 21, Minecraft 1.21.1, Fabric API 0.116.15+1.21.1 и исходный `original/mcfriend-1.0.0.jar`. Соберите `./gradlew :companion-core:build :companion-fabric:build` и запустите `companion-offline-server` с двумя изолированными клиентами. [Инструкция](docs/AUTOMATION.md#два-тестовых-клиента-без-онлайн-сессии)

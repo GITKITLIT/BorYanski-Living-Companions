@@ -47,7 +47,7 @@ final class BoryaCommands {
     private BoryaCommands() {}
 
     static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-        dispatcher.register(literal("boryan").then(registerEntity()).then(summonEntity()).then(grantPoints())
+        dispatcher.register(literal("boryan").then(BoryaChat.talkCommand()).then(BoryaChat.cloudCommand()).then(registerEntity()).then(summonEntity()).then(grantPoints())
                 .then(literal("summon-unowned").requires(source -> source.hasPermissionLevel(2)).then(summonProfile(false)))
                 .then(lifeCommands()).then(legacySkillCommands()).then(BoryaTransferCommands.command())
                 .then(new BoryaReleaseCommand().command())

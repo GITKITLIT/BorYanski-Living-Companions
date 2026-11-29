@@ -1,4 +1,12 @@
 {
+  "chat.boryansk.reply": "<%s> %s",
+  "chat.boryansk.cooldown": "Give Borya a moment before sending another message.",
+  "chat.boryansk.busy": "Borya cannot answer right now.",
+  "chat.boryansk.usage": "Use /boryan talk <name> <message>. Put names with spaces in double quotes.",
+  "chat.boryansk.duplicate": "Several of your companions share this name. Choose a UUID from the suggestions.",
+  "chat.boryansk.no_target": "Choose a living companion you own.",
+  "chat.boryansk.cloud_on": "Cloud AI may receive your message, recent dialogue and companion character data on this connection.",
+  "chat.boryansk.cloud_off": "Cloud AI is disabled for your connection.",
   "command.boryansk.bag_out_of_reach": "Move closer to your living companion to open the bag.",
   "command.boryansk.bag_unavailable": "The original companion bag could not be opened.",
   "command.boryansk.world_unavailable": "The companion save is unavailable. See the server log.",

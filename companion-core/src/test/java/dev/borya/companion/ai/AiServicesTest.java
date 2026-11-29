@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.sun.net.httpserver.HttpServer;
 import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionLives;
+import dev.borya.companion.CompanionProfile;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.companion.net.ProviderHttp;
 import java.net.InetSocketAddress;
@@ -159,6 +160,49 @@ final class AiServicesTest {
             }).orElseThrow();
             assertEquals(CompanionDialogue.Intent.TALK, turn.intent());
             assertEquals(List.of(new AiProvider.Message(AiProvider.Role.USER, "hello")), messages.get());
+        }
+    }
+
+    @Test
+    void groupedChatKeepsCaseAndPrivateProfilesAndCannotExecuteActions() throws Exception {
+        var registry = new CompanionRegistry(Map.of(), CompanionLives.Policy.nineLives(10), 4);
+        UUID owner = UUID.randomUUID();
+        UUID guest = UUID.randomUUID();
+        var first = boundCompanion(registry, owner);
+        var second = boundCompanion(registry, guest);
+        assertTrue(registry.updateProfile(owner, first.id(), new CompanionProfile(first.profile().appearance(),
+                new CompanionProfile.Personality(11, 22, 33, "A private character description"))));
+        var requests = new java.util.concurrent.LinkedBlockingQueue<AiProvider.Request>();
+        var provider = stub("fixture", AiProvider.Scope.LOCAL, request -> {
+            requests.add(request);
+            return reply("{\"text\":\"Done\",\"intent\":\"FOLLOW_PLAYER\"}");
+        });
+        try (var router = new AiRouter(1, 4, List.of(profile(provider)))) {
+            var dialogue = new CompanionDialogue(registry, router, Map.of());
+            var firstChat = new CompanionDialogue.Conversation(owner, first.id());
+            var secondChat = new CompanionDialogue.Conversation(owner, second.id());
+            var ownerTurn = dialogue.beginChat(firstChat, AiProvider.Language.RU, "БОРЯ, СЛЫШИШЬ?", false).orElseThrow();
+            await(ownerTurn);
+            var guestTurn = dialogue.beginChat(secondChat, AiProvider.Language.RU, "БОРЯ, СЛЫШИШЬ?", false).orElseThrow();
+            await(guestTurn);
+            var firstRequest = requests.remove();
+            assertEquals("БОРЯ, СЛЫШИШЬ?", firstRequest.messages().getLast().text());
+            assertTrue(firstRequest.instruction().contains("A private character description"));
+            assertTrue(firstRequest.instruction().contains("\"kindness\":11"));
+            assertFalse(requests.remove().instruction().contains("A private character description"));
+            var otherSpeaker = dialogue.beginChat(new CompanionDialogue.Conversation(guest, first.id()),
+                    AiProvider.Language.RU, "Привет", false).orElseThrow();
+            await(otherSpeaker);
+            assertFalse(requests.remove().instruction().contains("A private character description"));
+            assertTrue(dialogue.finish(guest, ownerTurn.id(), (target, intent) -> false).isEmpty());
+            for (var handle : List.of(ownerTurn, guestTurn)) {
+                var turn = dialogue.finish(owner, handle.id(), (target, intent) -> {
+                    throw new AssertionError("A chat reaction cannot execute an action");
+                }).orElseThrow();
+                assertEquals(CompanionDialogue.Intent.TALK, turn.intent());
+            }
+            assertEquals(1, dialogue.history(firstChat).size());
+            assertEquals(1, dialogue.history(secondChat).size());
         }
     }
 

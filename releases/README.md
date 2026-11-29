@@ -1,5 +1,6 @@
 # Сборки
 
+- [0.2.0-alpha.3 · серверный чат](0.2.0-alpha.3/README.md)
 - [0.2.0-alpha.2](0.2.0-alpha.2/README.md) — контрольная игровая сборка для Minecraft 1.21.1 с личными Борями и настройкой видимого ID.
 
 Команда `python3 scripts/lab.py release` собирает отдельный проверочный мод в `.borya-lab/artifacts/`. Пользовательское дополнение собирается через `./gradlew :companion-fabric:build`. Оригинальный JAR хранится локально в `original/`.

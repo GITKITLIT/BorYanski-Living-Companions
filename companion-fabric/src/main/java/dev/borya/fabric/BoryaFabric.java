@@ -38,6 +38,7 @@ public final class BoryaFabric implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(BoryaRevival::tick);
         ServerTickEvents.END_SERVER_TICK.register(BoryaActivityExperience::tick);
         BoryaHud.register();
+        BoryaChat.register();
     }
 
     static boolean isBorya(Entity entity) {
