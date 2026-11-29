@@ -54,8 +54,10 @@ final class BoryaSkillsScreen extends Screen {
     private static final int BODY = 0xFFF2EDE5;
     private static final int MUTED = 0xFFC6BEB2;
     private static final int HUD_OPTIONS_WIDTH = 110;
+    private static final int VIEW_MODE_WIDTH = 84;
 
     private final BoryaHudSettings hudSettings;
+    private final BoryaCenterSettings centerSettings;
     private final Consumer<UUID> onInteraction;
     private final Map<String, ClickableWidget> buttons = new HashMap<>();
     private String focusKey;
@@ -85,9 +87,10 @@ final class BoryaSkillsScreen extends Screen {
     private int detailsX;
     private int detailsWidth;
 
-    BoryaSkillsScreen(BoryaHudSettings hudSettings, Consumer<UUID> onInteraction) {
+    BoryaSkillsScreen(BoryaHudSettings hudSettings, BoryaCenterSettings centerSettings, Consumer<UUID> onInteraction) {
         super(label("title"));
         this.hudSettings = hudSettings;
+        this.centerSettings = centerSettings;
         this.onInteraction = onInteraction;
     }
 
@@ -267,7 +270,8 @@ final class BoryaSkillsScreen extends Screen {
         clearChildren();
         buttons.clear();
         boolean ready = pending == null;
-        if (lifeFilterSupported) {
+        boolean advanced = centerSettings.advanced();
+        if (advanced && lifeFilterSupported) {
             addLifeFilter(ready);
         }
         if (searchField != null) {
@@ -275,11 +279,11 @@ final class BoryaSkillsScreen extends Screen {
             button("search", label("search"), null, detailsX + detailsWidth - SEARCH_BUTTON_WIDTH, top + SEARCH_Y,
                     SEARCH_BUTTON_WIDTH, ready, () -> search(appliedSearch.filter(), appliedSearch.scope()));
         }
-        if (publicCatalog) {
+        if (advanced && publicCatalog) {
             addCatalogScope(ready);
             addCatalogOrder(ready);
             addFavoriteControls(ready);
-        } else if (lifeFilterSupported) {
+        } else if (advanced && lifeFilterSupported) {
             addDimensionFilter(ready);
         }
         if (view != null) {
@@ -294,6 +298,9 @@ final class BoryaSkillsScreen extends Screen {
         button("hud_settings", Text.translatable("screen.boryansk.hud.title"), null,
                 right - HUD_OPTIONS_WIDTH, top + 3, HUD_OPTIONS_WIDTH, ready,
                 () -> client.setScreen(new BoryaHudSettingsScreen(this, hudSettings)));
+        button("view_mode", label(advanced ? "mode.advanced" : "mode.simple"),
+                label(advanced ? "mode.to_simple" : "mode.to_advanced"),
+                right - HUD_OPTIONS_WIDTH - VIEW_MODE_WIDTH - 6, top + 3, VIEW_MODE_WIDTH, ready, this::switchMode);
         if (publicCatalogSupported) {
             button("catalog", label(publicCatalog ? "mine" : "open_catalog"), null,
                     left + 10, footerY, Math.min(listWidth, panelWidth - 176), ready, this::switchCatalog);
@@ -306,6 +313,25 @@ final class BoryaSkillsScreen extends Screen {
         } else if (focused != null && focused.active) {
             setInitialFocus(focused);
         }
+    }
+
+    private void switchMode() {
+        boolean advanced = !centerSettings.advanced();
+        if (!centerSettings.save(advanced)) {
+            status = label("mode.save_failed");
+            needsLayout = true;
+            return;
+        }
+        if (!advanced) {
+            var simple = new SearchCriteria(appliedSearch.query(), LifeFilter.ALL, CatalogScope.ALL,
+                    NameOrder.ASCENDING, false, DimensionScope.ALL);
+            if (!simple.equals(appliedSearch)) {
+                appliedSearch = simple;
+                view = null;
+                request(0, Action.VIEW, null, null, simple);
+            }
+        }
+        needsLayout = true;
     }
 
     private void addLifeFilter(boolean ready) {
@@ -547,9 +573,9 @@ final class BoryaSkillsScreen extends Screen {
         context.fill(left + 10, top + 24, right - 10, top + 25, 0xFF57473A);
         context.fill(detailsX - 6, top + 52, detailsX - 5, top + 184, 0xFF57473A);
         draw(context, publicCatalog ? label("catalog_title") : title, left + 10, top + 9,
-                panelWidth - HUD_OPTIONS_WIDTH - 26, HEADING);
-        if (!publicCatalog && !lifeFilterSupported) {
-            draw(context, label("mine"), left + 10, top + 34, listWidth, HEADING);
+                panelWidth - HUD_OPTIONS_WIDTH - VIEW_MODE_WIDTH - 32, HEADING);
+        if (!centerSettings.advanced() || !publicCatalog && !lifeFilterSupported) {
+            draw(context, label(publicCatalog ? "catalog_all" : "mine"), left + 10, top + 34, listWidth, HEADING);
         }
 
         if (view != null) {
@@ -577,15 +603,19 @@ final class BoryaSkillsScreen extends Screen {
     }
 
     private int cardListTop() {
-        return top + (publicCatalog || lifeFilterSupported ? 76 : 53);
+        return top + (hasFilterRow() ? 76 : 53);
     }
 
     private int companionNavY() {
-        return top + (publicCatalog || lifeFilterSupported ? 165 : COMPANION_NAV_Y);
+        return top + (hasFilterRow() ? 165 : COMPANION_NAV_Y);
     }
 
     private int cardPreviewTop() {
-        return top + (publicCatalog ? 78 : 54);
+        return top + (publicCatalog && centerSettings.advanced() ? 78 : 54);
+    }
+
+    private boolean hasFilterRow() {
+        return centerSettings.advanced() && (publicCatalog || lifeFilterSupported);
     }
 
     private void renderCard(DrawContext context, Card card) {

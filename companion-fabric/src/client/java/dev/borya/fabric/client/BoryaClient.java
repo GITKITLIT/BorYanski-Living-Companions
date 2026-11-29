@@ -25,6 +25,7 @@ public final class BoryaClient implements ClientModInitializer {
                 "key.boryansk.wheel", GLFW.GLFW_KEY_G, "key.categories.boryansk"));
         var toggleHud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.boryansk.hud", GLFW.GLFW_KEY_J, "key.categories.boryansk"));
+        var centerSettings = new BoryaCenterSettings();
         var hudSettings = new BoryaHudSettings();
         var hud = new BoryaHudView(hudSettings);
         ClientPlayNetworking.registerGlobalReceiver(Update.ID, (update, context) -> hud.accept(update, context.client()));
@@ -52,7 +53,7 @@ public final class BoryaClient implements ClientModInitializer {
                     continue;
                 }
                 if (ClientPlayNetworking.canSend(Request.ID)) {
-                    client.setScreen(new BoryaWheelScreen(hudSettings, hud::interactedWith));
+                    client.setScreen(new BoryaWheelScreen(hudSettings, centerSettings, hud::interactedWith));
                 } else {
                     client.player.sendMessage(Text.translatable("screen.boryansk.wheel.server_unavailable"), true);
                 }
@@ -62,7 +63,7 @@ public final class BoryaClient implements ClientModInitializer {
                     continue;
                 }
                 if (ClientPlayNetworking.canSend(Request.ID)) {
-                    client.setScreen(new BoryaSkillsScreen(hudSettings, hud::interactedWith));
+                    client.setScreen(new BoryaSkillsScreen(hudSettings, centerSettings, hud::interactedWith));
                 } else {
                     client.player.sendMessage(Text.translatable("screen.boryansk.skills.server_unavailable"), true);
                 }

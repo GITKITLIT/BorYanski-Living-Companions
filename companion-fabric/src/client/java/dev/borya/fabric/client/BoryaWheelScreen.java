@@ -36,6 +36,7 @@ final class BoryaWheelScreen extends Screen {
     private static final int TRIM = 0xFF927250;
 
     private final BoryaHudSettings settings;
+    private final BoryaCenterSettings centerSettings;
     private final Consumer<UUID> onInteraction;
     private final long openedAt = Util.getMeasuringTimeMs();
     private ButtonWidget skills;
@@ -60,9 +61,10 @@ final class BoryaWheelScreen extends Screen {
     private int plateWidth;
     private int plateHeight;
 
-    BoryaWheelScreen(BoryaHudSettings settings, Consumer<UUID> onInteraction) {
+    BoryaWheelScreen(BoryaHudSettings settings, BoryaCenterSettings centerSettings, Consumer<UUID> onInteraction) {
         super(label("title"));
         this.settings = settings;
+        this.centerSettings = centerSettings;
         this.onInteraction = onInteraction;
     }
 
@@ -77,7 +79,7 @@ final class BoryaWheelScreen extends Screen {
         plateHeight = Math.clamp(2 * (verticalRadius - 14), 42, 60);
         quickActionsSupported = ClientPlayNetworking.canSend(QuickActionRequest.ID);
 
-        skills = button("skills", () -> client.setScreen(new BoryaSkillsScreen(settings, onInteraction)));
+        skills = button("skills", () -> client.setScreen(new BoryaSkillsScreen(settings, centerSettings, onInteraction)));
         recall = button("recall", () -> requestAction(QuickAction.RECALL));
         stop = button("stop", () -> requestAction(QuickAction.STOP));
         resume = button("resume", () -> requestAction(QuickAction.RESUME));
