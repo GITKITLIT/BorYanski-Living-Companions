@@ -13,6 +13,9 @@ import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionMenuPackets.Result;
 import dev.borya.fabric.network.CompanionMenuPackets.View;
+import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
+import dev.borya.fabric.network.CompanionWheelPackets.Open;
+import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,8 +23,10 @@ import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
@@ -38,6 +43,7 @@ final class BoryaWheelScreen extends Screen {
     private final BoryaHudSettings settings;
     private final BoryaCenterSettings centerSettings;
     private final Consumer<UUID> onInteraction;
+    private final Optional<EntityReference> aimedAt;
     private final long openedAt = Util.getMeasuringTimeMs();
     private ButtonWidget skills;
     private ButtonWidget recall;
@@ -51,6 +57,7 @@ final class BoryaWheelScreen extends Screen {
     private boolean triedAgain;
     private boolean quickActionsSupported;
     private Details selected;
+    private EntityReference portrait;
     private Text feedback;
 
     private int centerX;
@@ -61,11 +68,13 @@ final class BoryaWheelScreen extends Screen {
     private int plateWidth;
     private int plateHeight;
 
-    BoryaWheelScreen(BoryaHudSettings settings, BoryaCenterSettings centerSettings, Consumer<UUID> onInteraction) {
+    BoryaWheelScreen(BoryaHudSettings settings, BoryaCenterSettings centerSettings, Consumer<UUID> onInteraction,
+            Optional<EntityReference> aimedAt) {
         super(label("title"));
         this.settings = settings;
         this.centerSettings = centerSettings;
         this.onInteraction = onInteraction;
+        this.aimedAt = aimedAt;
     }
 
     @Override
@@ -83,7 +92,7 @@ final class BoryaWheelScreen extends Screen {
         recall = button("recall", () -> requestAction(QuickAction.RECALL));
         stop = button("stop", () -> requestAction(QuickAction.STOP));
         resume = button("resume", () -> requestAction(QuickAction.RESUME));
-        positionButtons(0);
+        positionButtons(settings.current().animation().durationMs == 0 ? 1f : 0.87f);
         setInitialFocus(skills);
 
         if (!opened) {
@@ -137,18 +146,31 @@ final class BoryaWheelScreen extends Screen {
         context.fill(left + 1, top + 6, right - 1, bottom - 6, PANEL);
 
         if (selected == null) {
-            drawFitted(context, title, centerY - 12, plateWidth - 14, GOLD);
+            drawFitted(context, title, centerX, centerY - 12, plateWidth - 14, GOLD);
             drawFitted(context, pending != null || retryView ? label("loading") : label("choose"),
-                    centerY + 3, plateWidth - 14, MUTED);
+                    centerX, centerY + 3, plateWidth - 14, MUTED);
         } else {
+            int textX = centerX;
+            int textWidth = plateWidth - 14;
+            var living = portraitEntity();
+            if (living != null) {
+                int portraitRight = left + 49;
+                int portraitScale = Math.min(19, plateHeight / 3);
+                boolean animate = settings.current().animation().durationMs != 0;
+                InventoryScreen.drawEntity(context, left + 5, top + 4, portraitRight, bottom - 4,
+                        portraitScale, 0.0625f, animate ? mouseX : left + 27, animate ? mouseY : centerY, living);
+                int textLeft = portraitRight + 4;
+                textWidth = right - 7 - textLeft;
+                textX = textLeft + textWidth / 2;
+            }
             var card = selected.card();
             String caption = card.symbol().isBlank() ? card.name() : card.symbol() + "  " + card.name();
             String id = card.id().toString();
             int first = centerY - 20;
-            drawFitted(context, Text.literal(caption), first, plateWidth - 14, GOLD);
-            drawFitted(context, Text.literal(id.substring(0, 19)), first + 11, plateWidth - 14, MUTED);
-            drawFitted(context, Text.literal(id.substring(19)), first + 21, plateWidth - 14, MUTED);
-            drawFitted(context, BoryaClient.lifeStatus(selected.status()), first + 32, plateWidth - 14, 0xFFF2EDE5);
+            drawFitted(context, Text.literal(caption), textX, first, textWidth, GOLD);
+            drawFitted(context, Text.literal(id.substring(0, 19)), textX, first + 11, textWidth, MUTED);
+            drawFitted(context, Text.literal(id.substring(19)), textX, first + 21, textWidth, MUTED);
+            drawFitted(context, BoryaClient.lifeStatus(selected.status()), textX, first + 32, textWidth, 0xFFF2EDE5);
         }
         Text message = pending != null && selected != null ? label("loading") : feedback;
         if (message != null) {
@@ -165,13 +187,29 @@ final class BoryaWheelScreen extends Screen {
         }
     }
 
+    private LivingEntity portraitEntity() {
+        if (portrait == null || selected.status() != Status.ALIVE || plateWidth < 130 || client.world == null) {
+            return null;
+        }
+        var entity = client.world.getEntityById(portrait.networkId());
+        return entity instanceof LivingEntity living && living.isAlive() && portrait.uuid().equals(living.getUuid())
+                ? living : null;
+    }
+
     private static Request viewRequest() {
         return new Request(UUID.randomUUID(), 0, Action.VIEW, Optional.empty(), Optional.empty());
     }
 
     private void requestView() {
-        var view = viewRequest();
-        send(view.ticket(), view, null);
+        if (ClientPlayNetworking.canSend(Open.ID)) {
+            var request = new Open(UUID.randomUUID(), aimedAt);
+            send(request.ticket(), request, null);
+        } else if (aimedAt.isEmpty()) {
+            var view = viewRequest();
+            send(view.ticket(), view, null);
+        } else {
+            feedback = label("target_unavailable");
+        }
     }
 
     private void requestAction(QuickAction action) {
@@ -197,6 +235,15 @@ final class BoryaWheelScreen extends Screen {
         updateButtons();
     }
 
+    void accept(Snapshot snapshot) {
+        var reply = snapshot.reply();
+        if (!reply.ticket().equals(pending)) {
+            return;
+        }
+        accept(reply);
+        portrait = selected == null ? null : snapshot.portrait().orElse(null);
+    }
+
     void accept(Reply reply) {
         if (!reply.ticket().equals(pending)) {
             return;
@@ -212,10 +259,20 @@ final class BoryaWheelScreen extends Screen {
         if (reply.result() != Result.THROTTLED) {
             var updated = reply.view().flatMap(View::selected).orElse(null);
             boolean matching = target == null || updated != null && target.equals(updated.card().id());
+            if (!matching || updated == null || selected == null || !updated.card().id().equals(selected.card().id())) {
+                portrait = null;
+            }
             selected = matching ? updated : null;
         }
         switch (reply.result()) {
             case VIEWED -> feedback = null;
+            case SELECTED -> {
+                if (selected != null) {
+                    onInteraction.accept(selected.card().id());
+                }
+                feedback = null;
+            }
+            case NO_ACCESS -> feedback = target == null && aimedAt.isPresent() ? label("target_denied") : result(reply.result());
             case RECALLED, STOPPED, STOP_CLEARED -> {
                 if (selected != null && target != null) {
                     onInteraction.accept(target);
@@ -239,6 +296,7 @@ final class BoryaWheelScreen extends Screen {
             pending = null;
             actionTarget = null;
             selected = null;
+            portrait = null;
             feedback = label("timeout");
         }
         updateButtons();
@@ -274,17 +332,17 @@ final class BoryaWheelScreen extends Screen {
         }
     }
 
-    private void drawFitted(DrawContext context, Text text, int y, int maxWidth, int color) {
+    private void drawFitted(DrawContext context, Text text, int x, int y, int maxWidth, int color) {
         int textWidth = textRenderer.getWidth(text);
         if (textWidth <= maxWidth) {
-            context.drawCenteredTextWithShadow(textRenderer, text, centerX, y, color);
+            context.drawCenteredTextWithShadow(textRenderer, text, x, y, color);
             return;
         }
         float scale = maxWidth / (float) textWidth;
         var matrices = context.getMatrices();
         matrices.push();
         try {
-            matrices.translate(centerX, y, 0);
+            matrices.translate(x, y, 0);
             matrices.scale(scale, scale, 1);
             context.drawCenteredTextWithShadow(textRenderer, text, 0, 0, color);
         } finally {

@@ -5,6 +5,7 @@ import dev.borya.companion.CompanionCard;
 import dev.borya.companion.CompanionCard.DimensionFilter;
 import dev.borya.companion.CompanionCard.LifeFilter;
 import dev.borya.companion.CompanionCard.NameOrder;
+import dev.borya.companion.CompanionLives.Status;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.fabric.network.CompanionMenuPackets;
 import dev.borya.fabric.network.CompanionMenuPackets.Action;
@@ -22,6 +23,9 @@ import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionMenuPackets.Result;
 import dev.borya.fabric.network.CompanionMenuPackets.Skill;
 import dev.borya.fabric.network.CompanionMenuPackets.View;
+import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
+import dev.borya.fabric.network.CompanionWheelPackets.Open;
+import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +46,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 
 final class BoryaSkillMenu {
     private static final int REQUEST_INTERVAL_TICKS = 4;
+    private static final double PORTRAIT_DISTANCE_SQUARED = 32 * 32;
     private static final int PAGE_SIZE = CompanionMenuPackets.PAGE_SIZE;
     private static final Predicate<Companion.Entity> NO_HEALTH_READING = binding -> false;
 
@@ -49,16 +54,20 @@ final class BoryaSkillMenu {
 
     static void register() {
         PayloadTypeRegistry.playC2S().register(Request.ID, Request.CODEC);
+        PayloadTypeRegistry.playC2S().register(Open.ID, Open.CODEC);
         PayloadTypeRegistry.playC2S().register(CatalogRequest.ID, CatalogRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(FilteredCatalogRequest.ID, FilteredCatalogRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(QuickActionRequest.ID, QuickActionRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(PublicCatalogRequest.ID, PublicCatalogRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(FavoriteRequest.ID, FavoriteRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(Reply.ID, Reply.CODEC);
+        PayloadTypeRegistry.playS2C().register(Snapshot.ID, Snapshot.CODEC);
         PayloadTypeRegistry.playS2C().register(PublicCatalogReply.ID, PublicCatalogReply.CODEC);
 
         var lastRequest = new HashMap<ServerPlayNetworkHandler, Integer>();
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> lastRequest.remove(handler));
+        ServerPlayNetworking.registerGlobalReceiver(Open.ID, (request, context) ->
+                receiveWheel(request, context, lastRequest));
         ServerPlayNetworking.registerGlobalReceiver(Request.ID,
                 (request, context) -> receive(request, "", LifeFilter.ALL, DimensionScope.ALL, context, lastRequest));
         ServerPlayNetworking.registerGlobalReceiver(CatalogRequest.ID,
@@ -101,13 +110,10 @@ final class BoryaSkillMenu {
         if (!ServerPlayNetworking.canSend(player, publicCatalog ? PublicCatalogReply.ID : Reply.ID)) {
             return;
         }
-        int tick = context.server().getTicks();
-        Integer previous = lastRequest.get(player.networkHandler);
-        if (previous != null && Integer.compareUnsigned(tick - previous, REQUEST_INTERVAL_TICKS) < 0) {
+        if (!takeRequest(player, context.server().getTicks(), lastRequest)) {
             ServerPlayNetworking.send(player, errorReply(ticket, Result.THROTTLED, publicCatalog));
             return;
         }
-        lastRequest.put(player.networkHandler, tick);
         var state = BoryaWorldState.get(context.server()).orElse(null);
         if (state == null) {
             ServerPlayNetworking.send(player, errorReply(ticket, Result.WORLD_UNAVAILABLE, publicCatalog));
@@ -121,6 +127,85 @@ final class BoryaSkillMenu {
             state.markDirty();
         }
         ServerPlayNetworking.send(player, publicCatalog ? catalogReply(registry, actor, reply) : reply);
+    }
+
+    private static boolean takeRequest(ServerPlayerEntity player, int tick,
+            Map<ServerPlayNetworkHandler, Integer> lastRequest) {
+        Integer previous = lastRequest.get(player.networkHandler);
+        if (previous != null && Integer.compareUnsigned(tick - previous, REQUEST_INTERVAL_TICKS) < 0) {
+            return false;
+        }
+        lastRequest.put(player.networkHandler, tick);
+        return true;
+    }
+
+    private static void receiveWheel(Open request, ServerPlayNetworking.Context context,
+            Map<ServerPlayNetworkHandler, Integer> lastRequest) {
+        var player = context.player();
+        if (!ServerPlayNetworking.canSend(player, Snapshot.ID)) {
+            return;
+        }
+        var server = context.server();
+        if (!takeRequest(player, server.getTicks(), lastRequest)) {
+            sendWheelError(player, request.ticket(), Result.THROTTLED);
+            return;
+        }
+        var state = BoryaWorldState.get(server).orElse(null);
+        if (state == null) {
+            sendWheelError(player, request.ticket(), Result.WORLD_UNAVAILABLE);
+            return;
+        }
+        var registry = state.registry();
+        var actor = player.getUuid();
+        var binding = request.aimedAt().flatMap(reference -> checkedBinding(player, reference));
+        var reply = openWheel(registry, BoryaWorldState.SKILL_COSTS, actor, request, binding);
+        if (reply.result() == Result.SELECTED) {
+            state.markDirty();
+        }
+        var portrait = reply.view().flatMap(View::selected)
+                .flatMap(details -> owned(registry, actor, details.card().id()))
+                .flatMap(Companion::entity)
+                .map(entity -> BoryaFabric.loadedBorya(server, entity))
+                .filter(entity -> entity.getWorld() == player.getWorld()
+                        && player.squaredDistanceTo(entity) <= PORTRAIT_DISTANCE_SQUARED)
+                .map(entity -> new EntityReference(entity.getId(), entity.getUuid()));
+        ServerPlayNetworking.send(player, new Snapshot(reply, portrait));
+    }
+
+    private static void sendWheelError(ServerPlayerEntity player, UUID ticket, Result result) {
+        var reply = new Reply(ticket, result, Optional.empty());
+        ServerPlayNetworking.send(player, new Snapshot(reply, Optional.empty()));
+    }
+
+    private static Optional<Companion.Entity> checkedBinding(ServerPlayerEntity player, EntityReference reference) {
+        var world = player.getServerWorld();
+        var entity = world.getEntityById(reference.networkId());
+        if (entity == null || !reference.uuid().equals(entity.getUuid()) || !entity.isAlive()
+                || !player.isAlive() || player.isSpectator() || !BoryaFabric.isBorya(entity)
+                || !player.canInteractWithEntity(entity, 0) || !player.canSee(entity)) {
+            return Optional.empty();
+        }
+        return Optional.of(BoryaFabric.binding(entity, world));
+    }
+
+    static Reply openWheel(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Open request,
+            Optional<Companion.Entity> checkedBinding) {
+        if (request.aimedAt().isEmpty()) {
+            var view = new Request(request.ticket(), 0, Action.VIEW, Optional.empty(), Optional.empty());
+            return apply(registry, costs, actor, view, "", LifeFilter.ALL);
+        }
+        var reference = request.aimedAt().orElseThrow();
+        var target = checkedBinding.filter(binding -> reference.uuid().equals(binding.entityId()))
+                .flatMap(binding -> registry.findByEntity(binding.entityId())
+                        .filter(companion -> companion.entity().filter(binding::equals).isPresent()
+                                && companion.lives().status() == Status.ALIVE))
+                .flatMap(companion -> owned(registry, actor, companion.id()))
+                .map(Companion::id);
+        if (target.isEmpty()) {
+            return new Reply(request.ticket(), Result.NO_ACCESS, Optional.empty());
+        }
+        var select = new Request(request.ticket(), 0, Action.SELECT, target, Optional.empty());
+        return apply(registry, costs, actor, select, "", LifeFilter.ALL);
     }
 
     private static Reply quickAction(BoryaWorldState state, ServerPlayerEntity player, QuickActionRequest request) {

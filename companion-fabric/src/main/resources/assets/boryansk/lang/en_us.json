@@ -108,6 +108,8 @@
   "screen.boryansk.wheel.timeout": "The server did not respond. Reopen the wheel.",
   "screen.boryansk.wheel.server_unavailable": "This server does not support companion actions from the wheel.",
   "screen.boryansk.wheel.recall_unavailable": "Recall requires a living companion.",
+  "screen.boryansk.wheel.target_denied": "Stand near a visible companion that belongs to you.",
+  "screen.boryansk.wheel.target_unavailable": "Use Skills to choose a companion on this server.",
   "screen.boryansk.wheel.selection_changed": "The selected companion changed. Reopen the wheel.",
   "hud.boryansk.enabled": "Companion HUD enabled.",
   "hud.boryansk.disabled": "Companion HUD disabled.",

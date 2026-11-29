@@ -108,6 +108,8 @@
   "screen.boryansk.wheel.timeout": "Сервер не ответил. Откройте колесо заново.",
   "screen.boryansk.wheel.server_unavailable": "Сервер не поддерживает действия из колеса.",
   "screen.boryansk.wheel.recall_unavailable": "Позвать можно только живого Борю.",
+  "screen.boryansk.wheel.target_denied": "Подойдите к своему Боре так, чтобы его было видно.",
+  "screen.boryansk.wheel.target_unavailable": "На этом сервере выберите Борю через навыки.",
   "screen.boryansk.wheel.selection_changed": "Выбран другой Боря. Откройте колесо заново.",
   "hud.boryansk.enabled": "HUD компаньона включён.",
   "hud.boryansk.disabled": "HUD компаньона выключен.",

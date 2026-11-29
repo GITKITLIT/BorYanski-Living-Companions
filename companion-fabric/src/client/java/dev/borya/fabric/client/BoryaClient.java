@@ -5,6 +5,9 @@ import dev.borya.fabric.network.CompanionHudPackets.Update;
 import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogReply;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
+import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
+import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
+import java.util.Optional;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -13,10 +16,15 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.EntityHitResult;
 import org.lwjgl.glfw.GLFW;
 
 public final class BoryaClient implements ClientModInitializer {
+    private static final Identifier BORYA_TYPE = Identifier.of("mcfriend", "borya");
+
     @Override
     public void onInitializeClient() {
         var openMenu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -38,6 +46,11 @@ public final class BoryaClient implements ClientModInitializer {
                 wheel.accept(reply);
             }
         });
+        ClientPlayNetworking.registerGlobalReceiver(Snapshot.ID, (snapshot, context) -> {
+            if (context.client().currentScreen instanceof BoryaWheelScreen wheel) {
+                wheel.accept(snapshot);
+            }
+        });
         ClientPlayNetworking.registerGlobalReceiver(PublicCatalogReply.ID, (reply, context) -> {
             if (context.client().currentScreen instanceof BoryaSkillsScreen screen) {
                 screen.accept(reply);
@@ -53,7 +66,7 @@ public final class BoryaClient implements ClientModInitializer {
                     continue;
                 }
                 if (ClientPlayNetworking.canSend(Request.ID)) {
-                    client.setScreen(new BoryaWheelScreen(hudSettings, centerSettings, hud::interactedWith));
+                    client.setScreen(new BoryaWheelScreen(hudSettings, centerSettings, hud::interactedWith, aimedAt(client)));
                 } else {
                     client.player.sendMessage(Text.translatable("screen.boryansk.wheel.server_unavailable"), true);
                 }
@@ -69,6 +82,16 @@ public final class BoryaClient implements ClientModInitializer {
                 }
             }
         });
+    }
+
+    private static Optional<EntityReference> aimedAt(MinecraftClient client) {
+        if (client.crosshairTarget instanceof EntityHitResult hit) {
+            var entity = hit.getEntity();
+            if (BORYA_TYPE.equals(Registries.ENTITY_TYPE.getId(entity.getType()))) {
+                return Optional.of(new EntityReference(entity.getId(), entity.getUuid()));
+            }
+        }
+        return Optional.empty();
     }
 
     static Text lifeStatus(Status status) {

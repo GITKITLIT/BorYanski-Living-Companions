@@ -27,6 +27,9 @@ import dev.borya.fabric.network.CompanionMenuPackets.QuickActionRequest;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionMenuPackets.Result;
+import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
+import dev.borya.fabric.network.CompanionWheelPackets.Open;
+import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import java.util.List;
@@ -499,6 +502,70 @@ final class BoryaSkillMenuTest {
             Request.CODEC.encode(buffer, request);
             buffer.writeString("Б".repeat(CompanionMenuPackets.MAX_QUERY_LENGTH + 1));
             assertThrows(DecoderException.class, () -> CatalogRequest.CODEC.decode(buffer));
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void aimedWheelSelectsOnlyTheOwnedCurrentPhysicalBinding() {
+        var first = create(id(1), owner);
+        var second = create(id(2), owner);
+        var foreign = create(id(3), other);
+        var firstBody = new Companion.Entity(id(101), "minecraft:overworld");
+        var secondBody = new Companion.Entity(id(102), "minecraft:overworld");
+        var foreignBody = new Companion.Entity(id(103), "minecraft:overworld");
+        assertTrue(registry.bindEntity(first, firstBody));
+        assertTrue(registry.bindEntity(second, secondBody));
+        assertTrue(registry.bindEntity(foreign, foreignBody));
+        assertTrue(registry.select(owner, first));
+        assertTrue(registry.select(other, foreign));
+
+        var request = new Open(id(10), Optional.of(new EntityReference(2, secondBody.entityId())));
+        var reply = BoryaSkillMenu.openWheel(registry, COSTS, owner, request, Optional.of(secondBody));
+        assertEquals(Result.SELECTED, reply.result());
+        assertEquals(second, reply.view().orElseThrow().selected().orElseThrow().card().id());
+        assertEquals(second, registry.selected(owner).orElseThrow().companionId());
+
+        var before = registry.snapshot();
+        var invalidBindings = List.of(Optional.<Companion.Entity>empty(), Optional.of(firstBody),
+                Optional.of(new Companion.Entity(secondBody.entityId(), "minecraft:the_nether")));
+        for (var binding : invalidBindings) {
+            var rejected = BoryaSkillMenu.openWheel(registry, COSTS, owner, request, binding);
+            assertEquals(Result.NO_ACCESS, rejected.result());
+            assertTrue(rejected.view().isEmpty());
+        }
+        var foreignRequest = new Open(id(11), Optional.of(new EntityReference(3, foreignBody.entityId())));
+        var rejected = BoryaSkillMenu.openWheel(registry, COSTS, owner, foreignRequest, Optional.of(foreignBody));
+        assertEquals(Result.NO_ACCESS, rejected.result());
+        assertTrue(rejected.view().isEmpty());
+        assertEquals(before, registry.snapshot());
+
+        var ordinary = BoryaSkillMenu.openWheel(registry, COSTS, owner,
+                new Open(id(12), Optional.empty()), Optional.empty());
+        assertEquals(Result.VIEWED, ordinary.result());
+        assertEquals(second, ordinary.view().orElseThrow().selected().orElseThrow().card().id());
+    }
+
+    @Test
+    void wheelPacketsKeepTheOptionalEntityReferenceAndMenuTicket() {
+        var body = new EntityReference(57, id(101));
+        var open = new Open(id(12), Optional.of(body));
+        var response = new Snapshot(new Reply(open.ticket(), Result.VIEWED, Optional.empty()), Optional.of(body));
+        var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
+        try {
+            for (var packet : List.of(open, new Open(id(13), Optional.empty()))) {
+                Open.CODEC.encode(buffer, packet);
+                assertEquals(packet, Open.CODEC.decode(buffer));
+                assertFalse(buffer.isReadable());
+                buffer.clear();
+            }
+            for (var packet : List.of(response, new Snapshot(response.reply(), Optional.empty()))) {
+                Snapshot.CODEC.encode(buffer, packet);
+                assertEquals(packet, Snapshot.CODEC.decode(buffer));
+                assertFalse(buffer.isReadable());
+                buffer.clear();
+            }
         } finally {
             buffer.release();
         }
