@@ -48,6 +48,7 @@ final class BoryaWorldState extends PersistentState {
 
     private CompanionRegistry registry;
     private final BoryaActivityExperience activityExperience = new BoryaActivityExperience();
+    private final Map<UUID, BoryaVoiceSettings> voices = new HashMap<>();
     private final Map<UUID, BoryaRevival.Site> homes = new HashMap<>();
     private final Map<UUID, BoryaRevival.Plan> plans = new HashMap<>();
     private final Set<UUID> removedEntities = new HashSet<>();
@@ -91,6 +92,25 @@ final class BoryaWorldState extends PersistentState {
             return false;
         }
         transferNotices.put(recipient, tick);
+        return true;
+    }
+
+    BoryaVoiceSettings voice(UUID companionId) {
+        return voices.getOrDefault(companionId, BoryaVoiceSettings.DEFAULT);
+    }
+
+    boolean setVoice(UUID owner, UUID companionId, BoryaVoiceSettings settings) {
+        if (BoryaSkillMenu.owned(registry, owner, companionId).isEmpty()) {
+            return false;
+        }
+        if (!settings.equals(voice(companionId))) {
+            if (settings.equals(BoryaVoiceSettings.DEFAULT)) {
+                voices.remove(companionId);
+            } else {
+                voices.put(companionId, settings);
+            }
+            markDirty();
+        }
         return true;
     }
 
@@ -199,6 +219,7 @@ final class BoryaWorldState extends PersistentState {
         }
         registry = candidate;
         homes.remove(live.id());
+        voices.remove(live.id());
         plans.remove(live.id());
         removedEntities.addAll(removal.entities());
         setDirty(false);
@@ -213,6 +234,16 @@ final class BoryaWorldState extends PersistentState {
         var state = new BoryaWorldState(CompanionRegistry.restore(SKILL_COSTS, DEFAULT_LIVES, MAX_PER_OWNER, snapshot));
         if (nbt.contains(REMOVED_ENTITIES)) {
             state.readRemovedEntities(nbt);
+        }
+        if (nbt.contains("voices")) {
+            var savedVoices = compound(nbt, "voices");
+            if (savedVoices.getSize() > MAX_REGISTERED) {
+                throw new IllegalArgumentException("Too many companion voice settings");
+            }
+            for (String key : savedVoices.getKeys()) {
+                UUID id = state.savedCompanion(key);
+                state.voices.put(id, BoryaVoiceSettings.read(compound(savedVoices, key)));
+            }
         }
         if (nbt.contains("homes")) {
             var savedHomes = compound(nbt, "homes");
@@ -277,6 +308,17 @@ final class BoryaWorldState extends PersistentState {
     private NbtCompound writeSnapshot(NbtCompound nbt, CompanionRegistry source, Removal removal) {
         nbt.putByteArray(PAYLOAD, CompanionSnapshotCodec.encode(source.snapshot()));
         UUID removed = removal == null ? null : removal.companionId();
+        if (!voices.isEmpty()) {
+            var savedVoices = new NbtCompound();
+            voices.forEach((id, settings) -> {
+                if (!id.equals(removed)) {
+                    savedVoices.put(id.toString(), settings.write());
+                }
+            });
+            if (!savedVoices.isEmpty()) {
+                nbt.put("voices", savedVoices);
+            }
+        }
         var savedHomes = new NbtCompound();
         homes.forEach((id, home) -> {
             if (!id.equals(removed)) {

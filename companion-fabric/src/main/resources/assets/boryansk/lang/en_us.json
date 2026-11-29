@@ -401,5 +401,13 @@
   "screen.boryansk.skills.result.recall_no_site": "No safe loaded spot is available nearby.",
   "screen.boryansk.skills.result.recall_failed": "The server could not move this companion.",
   "screen.boryansk.skills.result.stopped": "Companion stopped.",
-  "screen.boryansk.skills.result.stop_cleared": "Emergency stop cleared."
+  "screen.boryansk.skills.result.stop_cleared": "Emergency stop cleared.",
+  "voice.boryansk.on": "On",
+  "voice.boryansk.off": "Off",
+  "voice.boryansk.not_owned": "You do not own that companion.",
+  "voice.boryansk.settings": "%1$s · %2$s · Speech %3$s · Meows %4$s · Volume %5$s%%",
+  "voice.boryansk.cloud_unavailable": "This server has not enabled ElevenLabs voice.",
+  "voice.boryansk.cloud_info": "ElevenLabs voice sends companion reply text to ElevenLabs. Use /boryan voice-cloud on to consent for this connection or /boryan voice-cloud off to withdraw.",
+  "voice.boryansk.cloud_on": "ElevenLabs may receive companion reply text during this connection. Use /boryan voice-cloud off to withdraw.",
+  "voice.boryansk.cloud_off": "ElevenLabs voice consent withdrawn. Local speech is still available."
 }

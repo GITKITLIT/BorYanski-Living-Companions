@@ -34,6 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
@@ -54,14 +55,24 @@ final class BoryaChat implements AutoCloseable {
     private final ProviderHttp http = new ProviderHttp();
     private final AiRouter router = new AiRouter(4, 24, profiles(http));
     private final CompanionDialogue dialogue;
+    private final BoryaVoice voice;
+    private final Set<UUID> voiceCloudConsent = new HashSet<>();
     private final Set<UUID> cloudConsent = new HashSet<>();
     private final Map<UUID, Long> lastRequest = new HashMap<>();
 
     private BoryaChat(BoryaWorldState state) {
+        voice = new BoryaVoice(state, http);
         dialogue = new CompanionDialogue(state::registry, router, Map.of());
     }
 
     static void register() {
+        BoryaVoice.register();
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            var service = SERVERS.get(server);
+            if (service != null) {
+                service.voice.tick(server);
+            }
+        });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> BoryaWorldState.get(server)
                 .ifPresent(state -> SERVERS.put(server, new BoryaChat(state))));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
@@ -76,6 +87,8 @@ final class BoryaChat implements AutoCloseable {
                 var id = handler.player.getUuid();
                 service.dialogue.cancel(id);
                 service.cloudConsent.remove(id);
+                service.voiceCloudConsent.remove(id);
+                service.voice.cancel(id, false);
                 service.lastRequest.remove(id);
             }
         });
@@ -83,6 +96,7 @@ final class BoryaChat implements AutoCloseable {
             var service = SERVERS.get(player.getServer());
             if (service != null) {
                 service.dialogue.cancel(player.getUuid());
+                service.voice.cancel(player.getUuid(), true);
             }
         });
         ServerMessageEvents.CHAT_MESSAGE.register((message, player, params) -> {
@@ -163,6 +177,7 @@ final class BoryaChat implements AutoCloseable {
         }
         lastRequest.put(playerId, now);
         dialogue.cancel(playerId);
+        voice.cancel(playerId, true);
         var server = player.getServer();
         var world = player.getServerWorld();
         var language = line.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.CYRILLIC)
@@ -186,8 +201,12 @@ final class BoryaChat implements AutoCloseable {
                     return;
                 }
                 dialogue.finish(playerId, turn.id(), (conversation, intent) -> false)
-                        .ifPresent(reply -> player.sendMessage(
-                                Text.translatable("chat.boryansk.reply", companion.name(), reply.replyLine()), false));
+                        .ifPresent(reply -> {
+                            player.sendMessage(
+                                    Text.translatable("chat.boryansk.reply", companion.name(), reply.replyLine()), false);
+                            voice.speak(player, companion, turn.id(), language, line, reply.replyLine(),
+                                    voiceCloudConsent.contains(playerId));
+                        });
             }));
         }
         if (!started) {
@@ -205,6 +224,41 @@ final class BoryaChat implements AutoCloseable {
         return literal("chat-cloud")
                 .then(literal("on").executes(context -> consent(context, true)))
                 .then(literal("off").executes(context -> consent(context, false)));
+    }
+
+    static LiteralArgumentBuilder<ServerCommandSource> voiceConsentCommand() {
+        return literal("voice-cloud")
+                .executes(context -> {
+                    context.getSource().getPlayerOrThrow().sendMessage(
+                            Text.translatable("voice.boryansk.cloud_info"), false);
+                    return 1;
+                })
+                .then(literal("on").executes(context -> voiceConsent(context, true)))
+                .then(literal("off").executes(context -> voiceConsent(context, false)));
+    }
+
+    private static int voiceConsent(CommandContext<ServerCommandSource> context, boolean allowed) throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrThrow();
+        var service = SERVERS.get(context.getSource().getServer());
+        if (service == null || allowed && !service.voice.cloudEnabled()) {
+            player.sendMessage(Text.translatable("voice.boryansk.cloud_unavailable"), false);
+            return 0;
+        }
+        if (allowed) {
+            service.voiceCloudConsent.add(player.getUuid());
+        } else {
+            service.voiceCloudConsent.remove(player.getUuid());
+            service.voice.cancel(player.getUuid(), true);
+        }
+        player.sendMessage(Text.translatable("voice.boryansk." + (allowed ? "cloud_on" : "cloud_off")), false);
+        return 1;
+    }
+
+    static void voiceChanged(MinecraftServer server, UUID companion) {
+        var service = SERVERS.get(server);
+        if (service != null) {
+            service.voice.changed(companion);
+        }
     }
 
     private static int consent(CommandContext<ServerCommandSource> context, boolean allowed) throws CommandSyntaxException {
@@ -318,6 +372,7 @@ final class BoryaChat implements AutoCloseable {
 
     @Override
     public void close() {
+        voice.close();
         router.close();
         http.close();
     }

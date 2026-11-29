@@ -401,5 +401,13 @@
   "screen.boryansk.skills.result.recall_no_site": "Рядом нет безопасного места в загруженном чанке.",
   "screen.boryansk.skills.result.recall_failed": "Сервер не смог переместить компаньона.",
   "screen.boryansk.skills.result.stopped": "Компаньон остановлен.",
-  "screen.boryansk.skills.result.stop_cleared": "Остановка снята."
+  "screen.boryansk.skills.result.stop_cleared": "Остановка снята.",
+  "voice.boryansk.on": "Вкл.",
+  "voice.boryansk.off": "Выкл.",
+  "voice.boryansk.not_owned": "Этот Боря вам не принадлежит.",
+  "voice.boryansk.settings": "%1$s · %2$s · Речь %3$s · Мяуканье %4$s · Громкость %5$s%%",
+  "voice.boryansk.cloud_unavailable": "На этом сервере не включена озвучка ElevenLabs.",
+  "voice.boryansk.cloud_info": "Озвучка ElevenLabs отправляет текст ответов Бори в ElevenLabs. Согласие на время подключения — /boryan voice-cloud on, отзыв — /boryan voice-cloud off.",
+  "voice.boryansk.cloud_on": "До отключения от сервера текст ответов Бори может передаваться ElevenLabs. Отзыв согласия — /boryan voice-cloud off.",
+  "voice.boryansk.cloud_off": "Согласие на озвучку ElevenLabs отозвано. Локальная речь доступна."
 }

@@ -38,16 +38,39 @@ public final class ProviderHttp implements AutoCloseable {
 
     public HttpResponse<byte[]> post(URI endpoint, Optional<String> bearer, byte[] body, Duration timeout,
             int maxResponseBytes) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(validateEndpoint(endpoint)).timeout(timeout)
+        bearer.ifPresent(ProviderHttp::validateCredential);
+        var request = jsonPost(validateEndpoint(endpoint), body, timeout);
+        bearer.ifPresent(secret -> request.header("Authorization", "Bearer " + secret));
+        return send(request.build(), timeout, maxResponseBytes);
+    }
+
+    public HttpResponse<byte[]> postElevenLabs(URI endpoint, String apiKey, byte[] body, Duration timeout,
+            int maxResponseBytes) throws IOException, InterruptedException {
+        validateEndpoint(endpoint);
+        validateCredential(apiKey);
+        if ((!isLoopback(endpoint) && !"api.elevenlabs.io".equals(endpoint.getHost()))
+                || !endpoint.getRawPath().matches("/v1/text-to-speech/[A-Za-z0-9_-]{1,64}")) {
+            throw new IllegalArgumentException("Invalid ElevenLabs endpoint");
+        }
+        var target = URI.create(endpoint.toASCIIString() + "?output_format=pcm_16000");
+        return send(jsonPost(target, body, timeout).header("xi-api-key", apiKey).build(), timeout, maxResponseBytes);
+    }
+
+    private static void validateCredential(String secret) {
+        if (secret.isEmpty() || secret.length() > 2_048 || !secret.chars().allMatch(c -> c >= 33 && c <= 126)) {
+            throw new IllegalArgumentException("Invalid provider credential format");
+        }
+    }
+
+    private static HttpRequest.Builder jsonPost(URI endpoint, byte[] body, Duration timeout) {
+        return HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Content-Type", "application/json; charset=UTF-8")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        bearer.ifPresent(secret -> {
-            if (secret.isEmpty() || secret.length() > 2_048 || !secret.chars().allMatch(c -> c >= 33 && c <= 126)) {
-                throw new IllegalArgumentException("Invalid provider credential format");
-            }
-            request.header("Authorization", "Bearer " + secret);
-        });
-        var pending = client.sendAsync(request.build(), response ->
+    }
+
+    private HttpResponse<byte[]> send(HttpRequest request, Duration timeout, int maxResponseBytes)
+            throws IOException, InterruptedException {
+        var pending = client.sendAsync(request, response ->
                 response.statusCode() >= 200 && response.statusCode() < 300
                         ? new LimitedBody(maxResponseBytes) : HttpResponse.BodySubscribers.replacing(new byte[0]));
         try {

@@ -29,6 +29,7 @@ public final class BoryaClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        BoryaVoicePlayback.register();
         var openMenu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.boryansk.skills", GLFW.GLFW_KEY_M, "key.categories.boryansk"));
         var openWheel = KeyBindingHelper.registerKeyBinding(new KeyBinding(

@@ -17,7 +17,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** Schedules synthesized audio. The game adapter handles recipients and playback. */
 public final class SpeechService implements AutoCloseable {
-    static final int MAX_CAPTION = 512;
+    public static final int MAX_CAPTION = 512;
     private static final Duration TIME_LIMIT = Duration.ofSeconds(10);
     private static final int CACHE_LIMIT = 4 * 1024 * 1024;
     private static final int CACHE_ENTRIES = 32;
@@ -76,6 +76,7 @@ public final class SpeechService implements AutoCloseable {
 
     private Optional<PcmAudio> synthesize(String text, Language language, List<Voice> preferences, boolean cacheable,
             boolean cloudAllowed) throws InterruptedException {
+        String spoken = shorten(text);
         for (var voice : preferences) {
             if (Thread.interrupted()) {
                 throw new InterruptedException();
@@ -84,13 +85,13 @@ public final class SpeechService implements AutoCloseable {
             if (provider == null || voice.language() != language || (!cloudAllowed && provider.scope() == Scope.CLOUD)) {
                 continue;
             }
-            var key = new CacheKey(voice, text);
+            var key = new CacheKey(voice, spoken);
             PcmAudio audio = cacheable ? cached(key) : null;
             if (audio != null) {
                 return Optional.of(audio);
             }
             try {
-                audio = Objects.requireNonNull(provider.synthesize(voice, text));
+                audio = CatVoice.shape(Objects.requireNonNull(provider.synthesize(voice, spoken)));
             } catch (IOException | RuntimeException error) {
                 continue;
             }
@@ -103,6 +104,17 @@ public final class SpeechService implements AutoCloseable {
             return Optional.of(audio);
         }
         return Optional.empty();
+    }
+
+    private static String shorten(String text) {
+        if (text.length() <= 200) {
+            return text;
+        }
+        int end = text.lastIndexOf(' ', 200);
+        if (end < 120) {
+            end = Character.isHighSurrogate(text.charAt(199)) ? 199 : 200;
+        }
+        return text.substring(0, end).stripTrailing() + "…";
     }
 
     private synchronized PcmAudio cached(CacheKey key) {
