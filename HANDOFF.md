@@ -17,6 +17,10 @@
 3. В B04 остаются длинные списки, положительный сценарий другого измерения с выгруженной сущностью, показ HUD после взаимодействия и уведомления на сервере и дополнительные действия колеса.
 4. В B05 закройте начатый редактор. Цвет, символ и характер хранятся в профиле. Нужна проверенная отрисовка сохранённых цветов в мире у владельца и наблюдателя, затем игровой эффект черт. Используйте `borya-fabric-development`, `borya-persistence`, `borya-multiplayer-testing`, `borya-ui-ux`, `borya-localization` и `borya-visual-testing`. [Игровые сценарии](docs/UI_TESTING.md#b05-редактор-профиля-на-локальном-сервере)
 
+## Материалы по диалогу и голосу
+
+Сравнение Verity и AI Companion содержит проверенные пути чата, STT и TTS, а также критерии переноса на Fabric и двух клиентов. Начинайте подключение с `CompanionDialogue`, `AiRouter` и `SpeechService`, описанных в отчёте. [Разбор](docs/DIALOGUE_VOICE_RESEARCH.md)
+
 ## Стенд
 
 Linux, JDK 21, Minecraft 1.21.1, Fabric API 0.116.15+1.21.1 и исходный `original/mcfriend-1.0.0.jar`. Соберите `./gradlew :companion-core:build :companion-fabric:build` и запустите `companion-offline-server` с двумя изолированными клиентами. [Инструкция](docs/AUTOMATION.md#два-тестовых-клиента-без-онлайн-сессии)
