@@ -41,6 +41,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayNetworkHandler;
 import net.minecraft.server.network.ServerPlayerEntity;
 
@@ -65,6 +66,7 @@ final class BoryaSkillMenu {
         PayloadTypeRegistry.playS2C().register(PublicCatalogReply.ID, PublicCatalogReply.CODEC);
 
         var lastRequest = new HashMap<ServerPlayNetworkHandler, Integer>();
+        BoryaProfileMenu.register(lastRequest);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> lastRequest.remove(handler));
         ServerPlayNetworking.registerGlobalReceiver(Open.ID, (request, context) ->
                 receiveWheel(request, context, lastRequest));
@@ -129,7 +131,7 @@ final class BoryaSkillMenu {
         ServerPlayNetworking.send(player, publicCatalog ? catalogReply(registry, actor, reply) : reply);
     }
 
-    private static boolean takeRequest(ServerPlayerEntity player, int tick,
+    static boolean takeRequest(ServerPlayerEntity player, int tick,
             Map<ServerPlayNetworkHandler, Integer> lastRequest) {
         Integer previous = lastRequest.get(player.networkHandler);
         if (previous != null && Integer.compareUnsigned(tick - previous, REQUEST_INTERVAL_TICKS) < 0) {
@@ -164,12 +166,16 @@ final class BoryaSkillMenu {
         }
         var portrait = reply.view().flatMap(View::selected)
                 .flatMap(details -> owned(registry, actor, details.card().id()))
-                .flatMap(Companion::entity)
-                .map(entity -> BoryaFabric.loadedBorya(server, entity))
+                .flatMap(companion -> portraitReference(server, player, companion));
+        ServerPlayNetworking.send(player, new Snapshot(reply, portrait));
+    }
+
+    static Optional<EntityReference> portraitReference(MinecraftServer server, ServerPlayerEntity player,
+            Companion companion) {
+        return companion.entity().map(entity -> BoryaFabric.loadedBorya(server, entity))
                 .filter(entity -> entity.getWorld() == player.getWorld()
                         && player.squaredDistanceTo(entity) <= PORTRAIT_DISTANCE_SQUARED)
                 .map(entity -> new EntityReference(entity.getId(), entity.getUuid()));
-        ServerPlayNetworking.send(player, new Snapshot(reply, portrait));
     }
 
     private static void sendWheelError(ServerPlayerEntity player, UUID ticket, Result result) {

@@ -20,6 +20,7 @@ import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionMenuPackets.Skill;
 import dev.borya.fabric.network.CompanionMenuPackets.View;
+import dev.borya.fabric.network.CompanionProfilePackets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +56,7 @@ final class BoryaSkillsScreen extends Screen {
     private static final int MUTED = 0xFFC6BEB2;
     private static final int HUD_OPTIONS_WIDTH = 110;
     private static final int VIEW_MODE_WIDTH = 84;
+    private static final int PROFILE_BUTTON_WIDTH = 64;
 
     private final BoryaHudSettings hudSettings;
     private final BoryaCenterSettings centerSettings;
@@ -65,6 +67,7 @@ final class BoryaSkillsScreen extends Screen {
     private boolean lifeFilterSupported;
     private boolean publicCatalogSupported;
     private boolean quickActionsSupported;
+    private boolean profileSupported;
     private boolean publicCatalog;
     private boolean showActions;
     private UUID inspectedId;
@@ -76,6 +79,7 @@ final class BoryaSkillsScreen extends Screen {
     private UUID pending;
     private UUID pendingTarget;
     private long sentAt;
+    private long profileRefreshAt;
     private boolean opened;
     private boolean needsLayout;
     private int skillPage;
@@ -104,6 +108,7 @@ final class BoryaSkillsScreen extends Screen {
         detailsWidth = left + panelWidth - 10 - detailsX;
 
         if (!opened) {
+            profileSupported = ClientPlayNetworking.canSend(CompanionProfilePackets.Request.ID);
             lifeFilterSupported = ClientPlayNetworking.canSend(FilteredCatalogRequest.ID);
             publicCatalogSupported = ClientPlayNetworking.canSend(PublicCatalogRequest.ID);
             quickActionsSupported = ClientPlayNetworking.canSend(QuickActionRequest.ID);
@@ -146,6 +151,10 @@ final class BoryaSkillsScreen extends Screen {
             skillPage = 0;
             status = label("timeout");
             needsLayout = true;
+        }
+        if (profileRefreshAt != 0 && pending == null && Util.getMeasuringTimeMs() >= profileRefreshAt) {
+            profileRefreshAt = 0;
+            refresh();
         }
         if (needsLayout) {
             rebuild();
@@ -514,7 +523,17 @@ final class BoryaSkillsScreen extends Screen {
         }
     }
 
+    void refreshProfile() {
+        profileRefreshAt = Util.getMeasuringTimeMs() + 250;
+    }
+
     private void addSelectedControls(Details details, boolean ready) {
+        if (profileSupported) {
+            var card = details.card();
+            button("profile", Text.translatable("screen.boryansk.profile.title"), null,
+                    detailsX + detailsWidth - PROFILE_BUTTON_WIDTH, top + 87, PROFILE_BUTTON_WIDTH, ready,
+                    () -> client.setScreen(new BoryaProfileScreen(this, card.id(), card.name())));
+        }
         if (quickActionsSupported) {
             button("quick_mode", label(showActions ? "quick.skills" : "quick.actions"), null,
                     detailsX + detailsWidth - ACTIONS_BUTTON_WIDTH, top + 52, ACTIONS_BUTTON_WIDTH,
@@ -635,7 +654,8 @@ final class BoryaSkillsScreen extends Screen {
     private void renderDetails(DrawContext context, Details details) {
         renderCard(context, details.card());
         var lives = details.lives() < 0 ? Text.literal("∞") : Text.literal(Integer.toString(details.lives()));
-        draw(context, label("points_and_lives", details.points(), lives), detailsX, top + 90, detailsWidth, BODY);
+        int pointsWidth = profileSupported ? detailsWidth - PROFILE_BUTTON_WIDTH - 6 : detailsWidth;
+        draw(context, label("points_and_lives", details.points(), lives), detailsX, top + 90, pointsWidth, BODY);
         draw(context, BoryaClient.lifeStatus(details.status()), detailsX, top + 103, detailsWidth, MUTED);
         if (!showActions && lastSkillPage(details) > 0) {
             context.drawCenteredTextWithShadow(textRenderer, Text.literal(Integer.toString(skillPage + 1)),

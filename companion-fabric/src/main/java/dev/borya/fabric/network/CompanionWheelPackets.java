@@ -12,12 +12,12 @@ public final class CompanionWheelPackets {
     private CompanionWheelPackets() {}
 
     public record EntityReference(int networkId, UUID uuid) {
-        private static Optional<EntityReference> readOptional(RegistryByteBuf buf) {
+        static Optional<EntityReference> readOptional(RegistryByteBuf buf) {
             return buf.readBoolean() ? Optional.of(new EntityReference(buf.readVarInt(), buf.readUuid()))
                     : Optional.empty();
         }
 
-        private static void writeOptional(RegistryByteBuf buf, Optional<EntityReference> entity) {
+        static void writeOptional(RegistryByteBuf buf, Optional<EntityReference> entity) {
             buf.writeBoolean(entity.isPresent());
             entity.ifPresent(value -> {
                 buf.writeVarInt(value.networkId());

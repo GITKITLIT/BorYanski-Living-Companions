@@ -188,12 +188,7 @@ final class BoryaWheelScreen extends Screen {
     }
 
     private LivingEntity portraitEntity() {
-        if (portrait == null || selected.status() != Status.ALIVE || plateWidth < 130 || client.world == null) {
-            return null;
-        }
-        var entity = client.world.getEntityById(portrait.networkId());
-        return entity instanceof LivingEntity living && living.isAlive() && portrait.uuid().equals(living.getUuid())
-                ? living : null;
+        return selected.status() == Status.ALIVE && plateWidth >= 130 ? BoryaPortrait.resolve(client, portrait) : null;
     }
 
     private static Request viewRequest() {

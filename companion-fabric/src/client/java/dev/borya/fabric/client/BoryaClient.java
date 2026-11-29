@@ -5,6 +5,7 @@ import dev.borya.fabric.network.CompanionHudPackets.Update;
 import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogReply;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
+import dev.borya.fabric.network.CompanionProfilePackets;
 import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
 import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
 import java.util.Optional;
@@ -49,6 +50,11 @@ public final class BoryaClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Snapshot.ID, (snapshot, context) -> {
             if (context.client().currentScreen instanceof BoryaWheelScreen wheel) {
                 wheel.accept(snapshot);
+            }
+        });
+        ClientPlayNetworking.registerGlobalReceiver(CompanionProfilePackets.Reply.ID, (reply, context) -> {
+            if (context.client().currentScreen instanceof BoryaProfileScreen screen) {
+                screen.accept(reply);
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(PublicCatalogReply.ID, (reply, context) -> {
