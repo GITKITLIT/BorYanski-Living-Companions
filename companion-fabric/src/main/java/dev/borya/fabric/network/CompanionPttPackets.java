@@ -1,6 +1,8 @@
 package dev.borya.fabric.network;
 
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.voice.SttProvider;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.RegistryByteBuf;
@@ -20,7 +22,20 @@ public final class CompanionPttPackets {
         public Id<Start> getId() { return ID; }
     }
 
-    public record Target(UUID companion, String name) {}
+    public record Target(UUID companion, String modId, String name) {
+        public Target {
+            Objects.requireNonNull(companion, "companion");
+            Objects.requireNonNull(modId, "modId");
+            Objects.requireNonNull(name, "name");
+            if (modId.length() > CompanionIds.MAX_ID_LENGTH || name.length() > 64) {
+                throw new IllegalArgumentException("Invalid PTT companion target");
+            }
+        }
+
+        public Target(UUID companion, String name) {
+            this(companion, "", name);
+        }
+    }
 
     public record State(UUID attempt, Optional<Target> target) implements CustomPayload {
         public static final Id<State> ID = new Id<>(Identifier.of("boryansk", "ptt_state_v1"));
@@ -29,10 +44,13 @@ public final class CompanionPttPackets {
             buf.writeBoolean(packet.target().isPresent());
             packet.target().ifPresent(target -> {
                 buf.writeUuid(target.companion());
+                buf.writeString(target.modId(), CompanionIds.MAX_ID_LENGTH);
                 buf.writeString(target.name(), 64);
             });
         }, buf -> new State(buf.readUuid(), buf.readBoolean()
-                ? Optional.of(new Target(buf.readUuid(), buf.readString(64))) : Optional.empty()));
+                ? Optional.of(new Target(buf.readUuid(), buf.readString(CompanionIds.MAX_ID_LENGTH),
+                        buf.readString(64)))
+                : Optional.empty()));
 
         @Override
         public Id<State> getId() { return ID; }

@@ -141,7 +141,8 @@ final class BoryaVoice implements AutoCloseable {
                 && ServerPlayNetworking.canSend(player, Audio.ID);
         playing.put(turn, new Active(turn, player, companion, selection(player.getUuid()), now, discardText, supported));
         if (supported) {
-            ServerPlayNetworking.send(player, new Thinking(turn, companion.id(), companion.name()));
+            String modId = BoryaCompanionIds.requireModId(state.registry(), companion.id());
+            ServerPlayNetworking.send(player, new Thinking(turn, companion.id(), modId, companion.name()));
         }
     }
 
@@ -159,7 +160,8 @@ final class BoryaVoice implements AutoCloseable {
         var companion = active.speaker;
         if (!active.synchronizedClient) {
             playing.remove(turn);
-            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), companion.id(), reply), false);
+            String modId = BoryaCompanionIds.requireModId(state.registry(), companion.id());
+            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), modId, reply), false);
             return;
         }
         var prefs = state.voice(companion.id());

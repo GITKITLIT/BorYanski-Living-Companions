@@ -61,7 +61,7 @@ final class BoryaHudSettings {
             Animation animation, NotificationFrequency notifications, BoryaDisplayId displayId) {}
 
     static final Layout DEFAULT = new Layout(Mode.COMPACT, Visibility.MANUAL, Position.LEFT, Scale.NORMAL,
-            Background.DARK, Animation.FULL, NotificationFrequency.OFF, BoryaDisplayId.ALIAS);
+            Background.DARK, Animation.FULL, NotificationFrequency.OFF, BoryaDisplayId.MOD_ID);
     private static final Logger LOGGER = LoggerFactory.getLogger(BoryaHudSettings.class);
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("boryansk-hud.properties");
     private Layout current = load();

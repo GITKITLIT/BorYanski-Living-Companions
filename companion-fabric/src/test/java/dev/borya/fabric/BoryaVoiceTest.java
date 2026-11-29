@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.companion.voice.CatVoice;
 import dev.borya.fabric.network.CompanionVoicePackets.Audio;
+import dev.borya.fabric.network.CompanionDialoguePackets;
 import dev.borya.fabric.network.CompanionDialoguePackets.Caption;
 import dev.borya.fabric.network.CompanionDialoguePackets.Resolution;
 import dev.borya.fabric.network.CompanionDialoguePackets.Thinking;
@@ -50,9 +51,12 @@ final class BoryaVoiceTest {
         var speech = new Audio(turn, companion, 75, -1, Optional.of(new Source(3, 69, -7)), new byte[]{0, -1, 0, 1});
         var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
         try {
-            var thinking = new Thinking(turn, companion, "Боря");
+            var thinking = new Thinking(turn, companion, "Боря1", "Боря");
             Thinking.CODEC.encode(buffer, thinking);
             assertEquals(thinking, Thinking.CODEC.decode(buffer));
+            var speaker = CompanionDialoguePackets.speakerLabel("Боря", "Боря1").getString();
+            assertEquals("Боря · Боря1", speaker);
+            assertFalse(speaker.contains(companion.toString()));
             var caption = new Caption(turn, companion, "Я рядом.", 710, true);
             Caption.CODEC.encode(buffer, caption);
             assertEquals(caption, Caption.CODEC.decode(buffer));

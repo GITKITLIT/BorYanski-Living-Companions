@@ -195,15 +195,12 @@ final class BoryaHudView {
         var font = client.textRenderer;
         int available = client.getWindow().getScaledWidth() - 16;
         var display = layout.displayId();
-        if (display == BoryaDisplayId.HIDDEN) {
+        String id = display == BoryaDisplayId.HIDDEN ? "" : display.label(next.modId(), next.id()).getString();
+        if (id.isEmpty()) {
             int nameWidth = available - font.getWidth(message("alert_hidden", "", reason));
             client.player.sendMessage(message("alert_hidden", trimText(font, next.name(), nameWidth), reason), true);
         } else {
-            String id = display.label(next.id()).getString();
             int idWidth = available - font.getWidth(message("alert", "…", "", reason));
-            if (display == BoryaDisplayId.UUID && font.getWidth(id) > idWidth) {
-                id = BoryaDisplayId.shortUuid(next.id());
-            }
             id = trimText(font, id, idWidth);
             int nameWidth = available - font.getWidth(message("alert", "", id, reason));
             client.player.sendMessage(message("alert", trimText(font, next.name(), nameWidth), id, reason), true);
@@ -236,8 +233,8 @@ final class BoryaHudView {
         }
         var layout = settings.current();
         boolean detailed = layout.mode() == Mode.DETAILED;
-        boolean showId = layout.displayId() != BoryaDisplayId.HIDDEN;
-        Text id = layout.displayId().label(selected.id());
+        Text id = layout.displayId().label(selected.modId(), selected.id());
+        boolean showId = layout.displayId() != BoryaDisplayId.HIDDEN && !id.getString().isEmpty();
         int lineHeight = showId ? 11 : 0;
         int cardHeight = detailed ? DETAILED_HEIGHT - 11 + lineHeight : COMPACT_HEIGHT + lineHeight;
         float preferredScale = layout.scale().percent / 100f;

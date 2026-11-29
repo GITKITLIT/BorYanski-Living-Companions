@@ -78,7 +78,8 @@ final class BoryaHud {
                     if (lives.status() == Status.ALIVE && companion.entity().isPresent()) {
                         healthPercent = health.applyAsInt(companion.entity().orElseThrow());
                     }
-                    return new Card(companion.id(), companion.name(), lives.status(), lives.displayedLives().orElse(-1),
+                    return new Card(companion.id(), BoryaCompanionIds.requireModId(registry, companion.id()),
+                            companion.name(), lives.status(), lives.displayedLives().orElse(-1),
                             companion.routine().stopped(), healthPercent);
                 });
     }

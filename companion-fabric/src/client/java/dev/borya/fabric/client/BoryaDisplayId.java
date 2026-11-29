@@ -3,20 +3,19 @@ package dev.borya.fabric.client;
 import java.util.UUID;
 import net.minecraft.text.Text;
 
-enum BoryaDisplayId {
-    ALIAS, HIDDEN, UUID;
+public enum BoryaDisplayId {
+    MOD_ID, ALIAS, HIDDEN;
 
-    Text label(UUID id) {
+    public Text label(String modId, UUID decorativeSeed) {
         return switch (this) {
             case HIDDEN -> Text.empty();
-            case UUID -> Text.literal(id.toString());
-            case ALIAS -> alias(id);
+            case MOD_ID -> formatModId(modId);
+            case ALIAS -> decorativeSeed == null ? formatModId(modId) : alias(decorativeSeed);
         };
     }
 
-    static String shortUuid(UUID id) {
-        String value = id.toString();
-        return value.substring(value.length() - 8);
+    public static Text formatModId(String modId) {
+        return modId == null || modId.isBlank() ? Text.empty() : Text.literal(modId);
     }
 
     private static Text alias(UUID id) {

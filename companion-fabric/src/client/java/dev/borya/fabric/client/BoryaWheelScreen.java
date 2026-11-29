@@ -168,13 +168,7 @@ final class BoryaWheelScreen extends Screen {
             var display = settings.current().displayId();
             int first = centerY - 20;
             drawFitted(context, Text.literal(caption), textX, first, textWidth, GOLD);
-            if (display == BoryaDisplayId.UUID) {
-                String uuid = card.id().toString();
-                drawFitted(context, Text.literal(uuid.substring(0, 19)), textX, first + 11, textWidth, MUTED);
-                drawFitted(context, Text.literal(uuid.substring(19)), textX, first + 21, textWidth, MUTED);
-            } else {
-                drawFitted(context, display.label(card.id()), textX, first + 16, textWidth, MUTED);
-            }
+            drawFitted(context, display.label(card.modId(), card.id()), textX, first + 16, textWidth, MUTED);
             drawFitted(context, BoryaClient.lifeStatus(selected.status()), textX, first + 32, textWidth, 0xFFF2EDE5);
         }
         Text message = pending != null && selected != null ? label("loading") : feedback;

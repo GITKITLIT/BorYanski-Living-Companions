@@ -468,9 +468,9 @@ final class BoryaSkillsScreen extends Screen {
         UUID selected = publicCatalog ? inspectedId : selectedId();
         var display = hudSettings.current().displayId();
         for (Card card : view.cards()) {
-            String uuid = card.id().toString();
-            var idLabel = display.label(card.id());
-            String visibleId = display == BoryaDisplayId.UUID ? BoryaDisplayId.shortUuid(card.id()) : idLabel.getString();
+            String key = card.id().toString();
+            var idLabel = display.label(card.modId(), card.id());
+            String visibleId = idLabel.getString();
             String mark = card.id().equals(selected) ? "» " : "";
             if (visibleFavorites.contains(card.id())) {
                 mark += "★ ";
@@ -482,9 +482,15 @@ final class BoryaSkillsScreen extends Screen {
             String name = trim(card.name(), nameWidth);
             int idWidth = available - textRenderer.getWidth(name + separator);
             String suffix = visibleId.isEmpty() ? "" : separator + trim(visibleId, idWidth);
-            Text tooltip = visibleId.isEmpty() ? Text.literal(card.name())
-                    : Text.literal(card.name() + "\n").append(idLabel);
-            button(uuid, Text.literal(mark + name + suffix), tooltip,
+            Text tooltip;
+            if (visibleId.isEmpty()) {
+                tooltip = Text.literal(card.name());
+            } else if (display == BoryaDisplayId.ALIAS && !card.modId().isBlank()) {
+                tooltip = Text.literal(card.name() + "\n" + card.modId() + "\n").append(idLabel);
+            } else {
+                tooltip = Text.literal(card.name() + "\n").append(idLabel);
+            }
+            button(key, Text.literal(mark + name + suffix), tooltip,
                     x, y, listWidth, ready, () -> selectCard(card.id()));
             y += 22;
         }
@@ -542,7 +548,8 @@ final class BoryaSkillsScreen extends Screen {
             var card = details.card();
             button("profile", Text.translatable("screen.boryansk.profile.title"), null,
                     detailsX + detailsWidth - PROFILE_BUTTON_WIDTH, top + 87, PROFILE_BUTTON_WIDTH, ready,
-                    () -> client.setScreen(new BoryaProfileScreen(this, card.id(), card.name(), hudSettings.current().displayId())));
+                    () -> client.setScreen(new BoryaProfileScreen(this, card.id(), card.modId(), card.name(),
+                            hudSettings.current().displayId())));
         }
         if (quickActionsSupported) {
             button("quick_mode", label(showActions ? "quick.skills" : "quick.actions"), null,
@@ -653,14 +660,8 @@ final class BoryaSkillsScreen extends Screen {
         int nameWidth = !publicCatalog && quickActionsSupported ? detailsWidth - ACTIONS_BUTTON_WIDTH - 6 : detailsWidth;
         draw(context, Text.literal(displayName), detailsX, cardY, nameWidth, HEADING);
         var display = hudSettings.current().displayId();
-        var id = display.label(card.id());
-        if (display == BoryaDisplayId.UUID && textRenderer.getWidth(id) > detailsWidth) {
-            String uuid = id.getString();
-            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, cardY + 17, detailsWidth, MUTED);
-            draw(context, Text.literal(uuid.substring(19)), detailsX, cardY + 26, detailsWidth, MUTED);
-        } else {
-            draw(context, id, detailsX, cardY + 17, detailsWidth, MUTED);
-        }
+        var id = display.label(card.modId(), card.id());
+        draw(context, id, detailsX, cardY + 17, detailsWidth, MUTED);
     }
 
     private void renderDetails(DrawContext context, Details details) {

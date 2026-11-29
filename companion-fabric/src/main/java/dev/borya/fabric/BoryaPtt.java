@@ -33,7 +33,11 @@ final class BoryaPtt {
             return;
         }
         attempts.put(actor, new Attempt(request, selection, player.getServerWorld(), System.nanoTime()));
-        ServerPlayNetworking.send(player, new State(request, Optional.of(new Target(companion.id(), companion.name()))));
+        String modId = BoryaWorldState.get(player.getServer())
+                .map(state -> BoryaCompanionIds.requireModId(state.registry(), companion.id()))
+                .orElse("");
+        ServerPlayNetworking.send(player,
+                new State(request, Optional.of(new Target(companion.id(), modId, companion.name()))));
     }
 
     Optional<Companion> finish(ServerPlayerEntity player, Finish packet) {

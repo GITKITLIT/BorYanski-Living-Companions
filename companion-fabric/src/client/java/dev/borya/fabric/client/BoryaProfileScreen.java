@@ -55,6 +55,7 @@ final class BoryaProfileScreen extends Screen {
     private final UUID target;
     private final BoryaDisplayId displayId;
     private final EnumMap<ColorSlot, String> colors = new EnumMap<>(ColorSlot.class);
+    private String modId;
     private String name;
     private Section section = Section.APPEARANCE;
     private ProfileView original;
@@ -85,10 +86,11 @@ final class BoryaProfileScreen extends Screen {
     private ButtonWidget save;
     private ButtonWidget reload;
 
-    BoryaProfileScreen(BoryaSkillsScreen parent, UUID target, String name, BoryaDisplayId displayId) {
+    BoryaProfileScreen(BoryaSkillsScreen parent, UUID target, String modId, String name, BoryaDisplayId displayId) {
         super(label("title"));
         this.parent = parent;
         this.target = target;
+        this.modId = modId == null ? "" : modId;
         this.displayId = displayId;
         this.name = name;
     }
@@ -318,6 +320,7 @@ final class BoryaProfileScreen extends Screen {
                     boolean keepDraft = submitted != null && !submitted.equals(draft());
                     original = view;
                     conflicted = false;
+                    modId = view.modId();
                     name = view.name();
                     if (!keepDraft) {
                         setAppearance(view.profile().appearance());
@@ -362,7 +365,7 @@ final class BoryaProfileScreen extends Screen {
         context.fill(left, top, right, top + PANEL_HEIGHT, 0xF21C1918);
         context.fill(left, top, right, top + 2, 0xFF927250);
         draw(context, label("heading", name), editorLeft, top + 8, panelWidth - 20, GOLD);
-        draw(context, displayId.label(target), editorLeft, top + 20, panelWidth - 20, MUTED);
+        draw(context, displayId.label(modId, target), editorLeft, top + 20, panelWidth - 20, MUTED);
         if (original != null) {
             if (section == Section.APPEARANCE) {
                 int labelWidth = editorWidth - Math.min(76, editorWidth / 2) - 6;

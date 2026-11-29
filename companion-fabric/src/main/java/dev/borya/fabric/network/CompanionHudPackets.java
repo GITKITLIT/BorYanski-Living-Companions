@@ -1,5 +1,6 @@
 package dev.borya.fabric.network;
 
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.CompanionLives.Status;
 import io.netty.handler.codec.DecoderException;
 import java.util.Objects;
@@ -53,29 +54,38 @@ public final class CompanionHudPackets {
         }
     }
 
-    public record Card(UUID id, String name, Status status, int lives, boolean stopped, int healthPercent) {
+    public record Card(UUID id, String modId, String name, Status status, int lives, boolean stopped, int healthPercent) {
         public Card {
             Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(modId, "modId");
+            Objects.requireNonNull(name, "name");
             Objects.requireNonNull(status, "status");
-            if (name.length() > 64 || lives < -1 || healthPercent < -1 || healthPercent > 100
+            if (modId.length() > CompanionIds.MAX_ID_LENGTH || name.length() > 64 || lives < -1
+                    || healthPercent < -1 || healthPercent > 100
                     || (status != Status.ALIVE && healthPercent != -1)) {
                 throw new IllegalArgumentException("Invalid companion HUD card");
             }
         }
 
+        public Card(UUID id, String name, Status status, int lives, boolean stopped, int healthPercent) {
+            this(id, "", name, status, lives, stopped, healthPercent);
+        }
+
         private static Card read(RegistryByteBuf buf) {
             var id = buf.readUuid();
+            var modId = buf.readString(CompanionIds.MAX_ID_LENGTH);
             var name = buf.readString(64);
             int state = buf.readUnsignedByte();
             var values = Status.values();
             if (state >= values.length) {
                 throw new DecoderException("Unknown companion HUD status");
             }
-            return new Card(id, name, values[state], buf.readVarInt(), buf.readBoolean(), buf.readByte());
+            return new Card(id, modId, name, values[state], buf.readVarInt(), buf.readBoolean(), buf.readByte());
         }
 
         private void write(RegistryByteBuf buf) {
             buf.writeUuid(id);
+            buf.writeString(modId, CompanionIds.MAX_ID_LENGTH);
             buf.writeString(name, 64);
             buf.writeByte(status.ordinal());
             buf.writeVarInt(lives);

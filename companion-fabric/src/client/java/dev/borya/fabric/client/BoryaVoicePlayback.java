@@ -88,7 +88,7 @@ final class BoryaVoicePlayback {
             this.request = request;
             this.connection = connection;
             thinking = Text.translatable("chat.boryansk.thinking",
-                    CompanionDialoguePackets.speakerLabel(request.name(), request.companion()));
+                    CompanionDialoguePackets.speakerLabel(request.name(), request.modId()));
         }
 
         void cancel() {
@@ -126,7 +126,7 @@ final class BoryaVoicePlayback {
         var current = connection;
         if (current != null && !current.closed && turns.size() < MAX_TURNS) {
             if (turns.putIfAbsent(packet.turn(), new Turn(packet, current)) == null && METRICS) {
-                LOGGER.info("Borya dialogue thinking turn={} companion={}", packet.turn(), packet.companion());
+                LOGGER.info("Borya dialogue thinking turn={} modId={}", packet.turn(), packet.modId());
             }
         }
     }
@@ -298,11 +298,11 @@ final class BoryaVoicePlayback {
         turn.shown = true;
         turn.prepared = null;
         client.inGameHud.getChatHud().addMessage(CompanionDialoguePackets.caption(
-                turn.request.name(), turn.request.companion(), turn.caption.reply()));
+                turn.request.name(), turn.request.modId(), turn.caption.reply()));
         if (METRICS) {
             long now = System.nanoTime();
-            LOGGER.info("Borya dialogue caption turn={} companion={} reason={} sinceReadyMs={} captionLagMs={}",
-                    turn.request.turn(), turn.request.companion(), reason, millis(now - turn.readyAt),
+            LOGGER.info("Borya dialogue caption turn={} modId={} reason={} sinceReadyMs={} captionLagMs={}",
+                    turn.request.turn(), turn.request.modId(), reason, millis(now - turn.readyAt),
                     startedAt == 0 ? 0 : millis(now - startedAt));
         }
     }

@@ -2,6 +2,7 @@ package dev.borya.fabric.network;
 
 import dev.borya.companion.CompanionCard.LifeFilter;
 import dev.borya.companion.CompanionCard.NameOrder;
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.CompanionLives;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
@@ -307,13 +308,29 @@ public final class CompanionMenuPackets {
         }
     }
 
-    public record Card(UUID id, String name, String symbol) {
+    public record Card(UUID id, String modId, String name, String symbol) {
+        public Card {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(modId, "modId");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(symbol, "symbol");
+            if (modId.length() > CompanionIds.MAX_ID_LENGTH || name.length() > 64 || symbol.length() > 16) {
+                throw new IllegalArgumentException("Invalid companion menu card");
+            }
+        }
+
+        public Card(UUID id, String name, String symbol) {
+            this(id, "", name, symbol);
+        }
+
         private static Card read(RegistryByteBuf buf) {
-            return new Card(buf.readUuid(), buf.readString(64), buf.readString(16));
+            return new Card(buf.readUuid(), buf.readString(CompanionIds.MAX_ID_LENGTH),
+                    buf.readString(64), buf.readString(16));
         }
 
         private void write(RegistryByteBuf buf) {
             buf.writeUuid(id);
+            buf.writeString(modId, CompanionIds.MAX_ID_LENGTH);
             buf.writeString(name, 64);
             buf.writeString(symbol, 16);
         }
