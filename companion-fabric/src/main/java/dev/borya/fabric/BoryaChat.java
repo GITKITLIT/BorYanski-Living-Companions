@@ -40,7 +40,9 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -203,7 +205,8 @@ final class BoryaChat implements AutoCloseable {
                 dialogue.finish(playerId, turn.id(), (conversation, intent) -> false)
                         .ifPresent(reply -> {
                             player.sendMessage(
-                                    Text.translatable("chat.boryansk.reply", companion.name(), reply.replyLine()), false);
+                                    Text.translatable("chat.boryansk.reply", speakerLabel(companion), reply.replyLine()),
+                                    false);
                             voice.speak(player, companion, turn.id(), language, line, reply.replyLine(),
                                     voiceCloudConsent.contains(playerId));
                         });
@@ -213,6 +216,13 @@ final class BoryaChat implements AutoCloseable {
             tell(player, "busy");
         }
         return started;
+    }
+
+    private static Text speakerLabel(Companion companion) {
+        String id = companion.id().toString();
+        return Text.literal(companion.name()).append(Text.literal(" · " + id.substring(id.length() - 8))
+                .formatted(Formatting.GRAY)
+                .styled(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Text.literal(id)))));
     }
 
     static LiteralArgumentBuilder<ServerCommandSource> talkCommand() {
