@@ -116,6 +116,7 @@
   "screen.boryansk.hud.visibility.automatic": "Automatic",
   "screen.boryansk.hud.visibility.interaction": "After interaction",
   "hud.boryansk.interaction_only": "Select your companion or complete an action in the control center to show the HUD briefly.",
+  "screen.boryansk.hud.visibility.off": "Off",
   "screen.boryansk.hud.visibility.hint": "Automatic responds to low health and revival. After interaction shows the HUD for five seconds after a confirmed control center action.",
   "screen.boryansk.hud.title": "HUD settings",
   "screen.boryansk.hud.position": "Position",

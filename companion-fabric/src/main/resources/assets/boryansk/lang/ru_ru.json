@@ -116,6 +116,7 @@
   "screen.boryansk.hud.visibility.automatic": "Автоматически",
   "screen.boryansk.hud.visibility.interaction": "После взаимодействия",
   "hud.boryansk.interaction_only": "Выберите своего Борю или выполните действие в центре управления, чтобы ненадолго показать HUD.",
+  "screen.boryansk.hud.visibility.off": "Выключен",
   "screen.boryansk.hud.visibility.hint": "Автоматический показ срабатывает при низком здоровье и возрождении. После взаимодействия HUD виден пять секунд после подтверждённого действия в центре управления.",
   "screen.boryansk.hud.title": "Настройки HUD",
   "screen.boryansk.hud.position": "Положение",

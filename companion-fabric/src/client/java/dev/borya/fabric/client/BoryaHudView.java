@@ -53,6 +53,9 @@ final class BoryaHudView {
             return;
         }
         refreshVisibility();
+        if (visibility == Visibility.OFF) {
+            return;
+        }
         if (!ClientPlayNetworking.canSend(Control.ID)) {
             player.sendMessage(message("server_unavailable"), true);
             return;
@@ -115,6 +118,7 @@ final class BoryaHudView {
             case MANUAL -> Boolean.TRUE.equals(visibilityOverride);
             case AUTOMATIC -> true;
             case INTERACTION -> interactionTarget != null;
+            case OFF -> false;
         };
         if (requested == (subscription != null)) {
             return;
@@ -130,6 +134,7 @@ final class BoryaHudView {
             case MANUAL -> Boolean.TRUE.equals(visibilityOverride);
             case AUTOMATIC -> visibilityOverride == null ? needsAttention(card) : visibilityOverride;
             case INTERACTION -> card != null && card.id().equals(interactionTarget) && interactionUntil != 0;
+            case OFF -> false;
         };
     }
 

@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 final class BoryaHudSettings {
     enum Mode { COMPACT, DETAILED }
 
-    enum Visibility { MANUAL, AUTOMATIC, INTERACTION }
+    enum Visibility { MANUAL, AUTOMATIC, INTERACTION, OFF }
 
     enum Position { LEFT, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
