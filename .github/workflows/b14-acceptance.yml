@@ -33,11 +33,29 @@ jobs:
           java-version: '21'
       - name: Build the Fabric JAR and run JUnit
         run: bash gradlew --no-daemon --stacktrace :companion-core:test :companion-fabric:test :companion-fabric:remapJar
+      - name: Record JUnit counts
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          for module in ("companion-core", "companion-fabric"):
+              count = 0
+              for report in Path(module, "build/test-results/test").glob("TEST-*.xml"):
+                  count += int(ElementTree.parse(report).getroot().attrib["tests"])
+              if not count:
+                  raise SystemExit(f"No JUnit reports for {module}")
+              print(f"{module}: {count} JUnit tests")
+          PY
       - name: Record JAR checksum
         working-directory: companion-fabric/build/libs
         run: |
           jar=boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar
-          sha256sum "$jar" | tee "$jar.sha256" "$GITHUB_STEP_SUMMARY"
+          jar tf "$jar" > jar-contents.txt
+          grep -Fxq fabric.mod.json jar-contents.txt
+          if grep -Eq '(^net/donila/|tooling-smoke|mcfriend-1\.0\.0\.jar)' jar-contents.txt; then exit 1; fi
+          sha256sum "$jar" > "$jar.sha256"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$jar.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: boryansk-b14-fabric-1.21.1
@@ -89,11 +107,11 @@ jobs:
           ip link set lo up
           ip -o link show
           test "$(ip -o link show | wc -l)" -eq 1
-          "$fixture/venv/bin/python" -m piper -m "$fixture/dmitri.onnx" -f "$fixture/russian.wav" \
-            -- 'Привет. Доброе утро. Как дела?'
-          ffmpeg -loglevel error -i "$fixture/russian.wav" -ac 1 -ar 16000 -f s16le "$fixture/russian.pcm"
+          printf '%s\n' 'Привет. Доброе утро. Как дела?' | \
+            "$fixture/venv/bin/python" -m piper -m "$fixture/dmitri.onnx" -f "$fixture/russian.wav"
+          ffmpeg -nostdin -loglevel error -i "$fixture/russian.wav" -ac 1 -ar 16000 -f s16le "$fixture/russian.pcm"
           "$fixture/venv/bin/python" "$2/scripts/borya-stt-vosk.py" \
-            --model "$fixture/vosk-model-small-ru-0.22" > "$fixture/vosk.log" 2>&1 &
+            --model "$fixture/vosk-model-small-ru-0.22" < /dev/null > "$fixture/vosk.log" 2>&1 &
           recognizer=$!
           trap 'kill "$recognizer" 2>/dev/null || true' EXIT
           for attempt in {1..60}; do
