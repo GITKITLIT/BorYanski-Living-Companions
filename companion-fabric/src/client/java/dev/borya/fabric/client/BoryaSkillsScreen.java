@@ -1,8 +1,10 @@
 package dev.borya.fabric.client;
 
 import dev.borya.companion.CompanionLives;
+import dev.borya.fabric.network.CompanionMenuPackets;
 import dev.borya.fabric.network.CompanionMenuPackets.Action;
 import dev.borya.fabric.network.CompanionMenuPackets.Card;
+import dev.borya.fabric.network.CompanionMenuPackets.CatalogRequest;
 import dev.borya.fabric.network.CompanionMenuPackets.Details;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
@@ -19,11 +21,17 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
+import org.lwjgl.glfw.GLFW;
 
 final class BoryaSkillsScreen extends Screen {
-    private static final int PANEL_HEIGHT = 212;
+    private static final int PANEL_HEIGHT = 232;
+    private static final int SEARCH_BUTTON_WIDTH = 60;
+    private static final int SEARCH_Y = 29;
+    private static final int COMPANION_NAV_Y = 151;
+    private static final int SKILL_NAV_Y = 165;
     private static final int SKILLS_PER_PAGE = 2;
     private static final long REPLY_TIMEOUT_MS = 5_000;
     private static final int HEADING = 0xFFEACB97;
@@ -32,6 +40,9 @@ final class BoryaSkillsScreen extends Screen {
 
     private final Map<String, ButtonWidget> buttons = new HashMap<>();
     private String focusKey;
+    private TextFieldWidget searchField;
+    private String viewQuery = "";
+    private String submittedQuery = "";
     private View view;
     private UUID pending;
     private long sentAt;
@@ -60,8 +71,17 @@ final class BoryaSkillsScreen extends Screen {
         detailsWidth = left + panelWidth - 10 - detailsX;
 
         if (!opened) {
+            if (ClientPlayNetworking.canSend(CatalogRequest.ID)) {
+                var prompt = label("search_hint");
+                searchField = new TextFieldWidget(textRenderer, detailsX, top + SEARCH_Y, detailsWidth, 19, prompt);
+                searchField.setMaxLength(CompanionMenuPackets.MAX_QUERY_LENGTH);
+                searchField.setPlaceholder(prompt);
+            }
             opened = true;
             request(0, Action.VIEW, null, null);
+        }
+        if (searchField != null) {
+            searchField.setDimensionsAndPosition(detailsWidth - SEARCH_BUTTON_WIDTH - 6, 19, detailsX, top + SEARCH_Y);
         }
         rebuild();
     }
@@ -69,6 +89,16 @@ final class BoryaSkillsScreen extends Screen {
     @Override
     public boolean shouldPause() {
         return false;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (searchField != null && getFocused() == searchField
+                && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+            request(0, Action.VIEW, null, null, searchField.getText().strip());
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -86,10 +116,15 @@ final class BoryaSkillsScreen extends Screen {
     }
 
     private void request(int page, Action action, UUID target, String skill) {
+        request(page, action, target, skill, viewQuery);
+    }
+
+    private void request(int page, Action action, UUID target, String skill, String query) {
         if (pending != null) {
             return;
         }
-        if (!ClientPlayNetworking.canSend(Request.ID)) {
+        if (!ClientPlayNetworking.canSend(Request.ID)
+                || (!query.isEmpty() && !ClientPlayNetworking.canSend(CatalogRequest.ID))) {
             view = null;
             skillPage = 0;
             status = label("server_unavailable");
@@ -97,10 +132,12 @@ final class BoryaSkillsScreen extends Screen {
             return;
         }
         pending = UUID.randomUUID();
+        submittedQuery = query;
         sentAt = Util.getMeasuringTimeMs();
         status = label("loading");
         needsLayout = true;
-        ClientPlayNetworking.send(new Request(pending, page, action, Optional.ofNullable(target), Optional.ofNullable(skill)));
+        var request = new Request(pending, page, action, Optional.ofNullable(target), Optional.ofNullable(skill));
+        ClientPlayNetworking.send(query.isEmpty() ? request : new CatalogRequest(request, query));
     }
 
     void accept(Reply reply) {
@@ -117,6 +154,7 @@ final class BoryaSkillsScreen extends Screen {
             }
             default -> {
                 view = reply.view().orElse(null);
+                viewQuery = submittedQuery;
                 status = switch (reply.result()) {
                     case VIEWED, SELECTED -> null;
                     default -> label("result." + reply.result().name().toLowerCase(Locale.ROOT));
@@ -135,6 +173,9 @@ final class BoryaSkillsScreen extends Screen {
 
     private void rebuild() {
         needsLayout = false;
+        if (searchField != null && searchField == getFocused()) {
+            focusKey = "search_input";
+        }
         buttons.forEach((key, button) -> {
             if (button == getFocused()) {
                 focusKey = key;
@@ -144,6 +185,11 @@ final class BoryaSkillsScreen extends Screen {
         clearChildren();
         buttons.clear();
         boolean ready = pending == null;
+        if (searchField != null) {
+            addDrawableChild(searchField);
+            button("search", label("search"), null, detailsX + detailsWidth - SEARCH_BUTTON_WIDTH, top + SEARCH_Y,
+                    SEARCH_BUTTON_WIDTH, ready, () -> request(0, Action.VIEW, null, null, searchField.getText().strip()));
+        }
         if (view != null) {
             addCards(ready);
         }
@@ -151,20 +197,26 @@ final class BoryaSkillsScreen extends Screen {
         if (details != null) {
             addSkills(details, ready);
         }
-        int footerY = top + 184;
+        int footerY = top + 204;
         int right = left + panelWidth - 10;
-        button("refresh", label("refresh"), null, right - 150, footerY, 74, ready,
-                () -> request(page(), Action.VIEW, null, null));
+        button("refresh", label("refresh"), null, right - 150, footerY, 74, ready, this::refresh);
         button("close", Text.translatable("gui.done"), null, right - 70, footerY, 70, true, this::close);
         var focused = buttons.get(focusKey);
-        if (focused != null && focused.active) {
+        if (searchField != null && "search_input".equals(focusKey)) {
+            setInitialFocus(searchField);
+        } else if (focused != null && focused.active) {
             setInitialFocus(focused);
         }
     }
 
+    private void refresh() {
+        String query = searchField == null ? "" : searchField.getText().strip();
+        request(query.equals(viewQuery) ? page() : 0, Action.VIEW, null, null, query);
+    }
+
     private void addCards(boolean ready) {
         int x = left + 10;
-        int y = top + 41;
+        int y = top + 53;
         UUID selected = selectedId();
         for (Card card : view.cards()) {
             String uuid = card.id().toString();
@@ -175,7 +227,7 @@ final class BoryaSkillsScreen extends Screen {
                     x, y, listWidth, ready, () -> request(page(), Action.SELECT, card.id(), null));
             y += 22;
         }
-        int navY = top + 132;
+        int navY = top + COMPANION_NAV_Y;
         int current = page();
         button("companion_previous", Text.literal("‹"), label("previous"), x, navY, 20, ready && current > 0,
                 () -> request(current - 1, Action.VIEW, null, null));
@@ -186,7 +238,7 @@ final class BoryaSkillsScreen extends Screen {
     private void addSkills(Details details, boolean ready) {
         int first = skillPage * SKILLS_PER_PAGE;
         int last = Math.min(first + SKILLS_PER_PAGE, details.skills().size());
-        int y = top + 101;
+        int y = top + 121;
         for (Skill skill : details.skills().subList(first, last)) {
             var name = Text.translatableWithFallback("skill.boryansk." + skill.id(), skill.id());
             var title = skill.unlocked() ? label("skill.unlocked", name) : label("skill.price", name, skill.cost());
@@ -202,7 +254,7 @@ final class BoryaSkillsScreen extends Screen {
             y += 22;
         }
         if (lastSkillPage(details) > 0) {
-            int navY = top + 145;
+            int navY = top + SKILL_NAV_Y;
             int current = skillPage;
             button("skill_previous", Text.literal("‹"), label("skill.previous"), detailsX, navY, 20,
                     ready && current > 0, () -> changeSkillPage(current - 1));
@@ -234,26 +286,27 @@ final class BoryaSkillsScreen extends Screen {
         context.fill(left, top, right, top + PANEL_HEIGHT, 0xF21C1918);
         context.fill(left, top, right, top + 2, 0xFF927250);
         context.fill(left + 10, top + 23, right - 10, top + 24, 0xFF57473A);
-        context.fill(detailsX - 6, top + 30, detailsX - 5, top + 164, 0xFF57473A);
+        context.fill(detailsX - 6, top + 52, detailsX - 5, top + 184, 0xFF57473A);
         draw(context, title, left + 10, top + 9, panelWidth - 20, HEADING);
-        draw(context, label("mine"), left + 10, top + 30, listWidth, HEADING);
+        draw(context, label("mine"), left + 10, top + 34, listWidth, HEADING);
 
         if (view != null) {
             Text pageNumber = Text.literal(Integer.toString(page() + 1));
-            context.drawCenteredTextWithShadow(textRenderer, pageNumber, left + 10 + listWidth / 2, top + 137, MUTED);
+            context.drawCenteredTextWithShadow(textRenderer, pageNumber, left + 10 + listWidth / 2,
+                    top + COMPANION_NAV_Y + 5, MUTED);
             if (view.cards().isEmpty()) {
-                context.drawTextWrapped(textRenderer, label(page() == 0 ? "empty" : "empty_page"),
-                        left + 10, top + 44, listWidth, MUTED);
+                String emptyKey = page() > 0 ? "empty_page" : viewQuery.isEmpty() ? "empty" : "no_matches";
+                context.drawTextWrapped(textRenderer, label(emptyKey), left + 10, top + 55, listWidth, MUTED);
             }
         }
         var details = selected();
         if (details != null) {
             renderDetails(context, details);
         } else if (view != null && !view.cards().isEmpty()) {
-            draw(context, label("choose"), detailsX, top + 30, detailsWidth, MUTED);
+            draw(context, label("choose"), detailsX, top + 54, detailsWidth, MUTED);
         }
         if (status != null) {
-            draw(context, status, left + 10, top + 171, panelWidth - 20, HEADING);
+            draw(context, status, left + 10, top + 191, panelWidth - 20, HEADING);
         }
         super.render(context, mouseX, mouseY, delta);
     }
@@ -261,20 +314,20 @@ final class BoryaSkillsScreen extends Screen {
     private void renderDetails(DrawContext context, Details details) {
         var card = details.card();
         var displayName = card.symbol().isEmpty() ? card.name() : card.symbol() + " " + card.name();
-        draw(context, Text.literal(displayName), detailsX, top + 30, detailsWidth, HEADING);
+        draw(context, Text.literal(displayName), detailsX, top + 54, detailsWidth, HEADING);
         String uuid = card.id().toString();
         if (textRenderer.getWidth(uuid) <= detailsWidth) {
-            draw(context, Text.literal(uuid), detailsX, top + 43, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid), detailsX, top + 67, detailsWidth, MUTED);
         } else {
-            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, top + 41, detailsWidth, MUTED);
-            draw(context, Text.literal(uuid.substring(19)), detailsX, top + 51, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, top + 65, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid.substring(19)), detailsX, top + 75, detailsWidth, MUTED);
         }
         var lives = details.lives() < 0 ? Text.literal("∞") : Text.literal(Integer.toString(details.lives()));
-        draw(context, label("points_and_lives", details.points(), lives), detailsX, top + 66, detailsWidth, BODY);
-        draw(context, lifeStatus(details.status()), detailsX, top + 81, detailsWidth, MUTED);
+        draw(context, label("points_and_lives", details.points(), lives), detailsX, top + 90, detailsWidth, BODY);
+        draw(context, lifeStatus(details.status()), detailsX, top + 103, detailsWidth, MUTED);
         if (lastSkillPage(details) > 0) {
             context.drawCenteredTextWithShadow(textRenderer, Text.literal(Integer.toString(skillPage + 1)),
-                    detailsX + detailsWidth / 2, top + 150, MUTED);
+                    detailsX + detailsWidth / 2, top + SKILL_NAV_Y + 5, MUTED);
         }
     }
 

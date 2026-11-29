@@ -6,6 +6,7 @@ import dev.borya.companion.CompanionRegistry;
 import dev.borya.fabric.network.CompanionMenuPackets;
 import dev.borya.fabric.network.CompanionMenuPackets.Action;
 import dev.borya.fabric.network.CompanionMenuPackets.Card;
+import dev.borya.fabric.network.CompanionMenuPackets.CatalogRequest;
 import dev.borya.fabric.network.CompanionMenuPackets.Details;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
@@ -28,40 +29,47 @@ final class BoryaSkillMenu {
 
     static void register() {
         PayloadTypeRegistry.playC2S().register(Request.ID, Request.CODEC);
+        PayloadTypeRegistry.playC2S().register(CatalogRequest.ID, CatalogRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(Reply.ID, Reply.CODEC);
 
         var lastRequest = new HashMap<ServerPlayNetworkHandler, Integer>();
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> lastRequest.remove(handler));
-        ServerPlayNetworking.registerGlobalReceiver(Request.ID, (request, context) -> {
-            var player = context.player();
-            if (!ServerPlayNetworking.canSend(player, Reply.ID)) {
-                return;
-            }
-            int tick = context.server().getTicks();
-            Integer previous = lastRequest.get(player.networkHandler);
-            if (previous != null && Integer.compareUnsigned(tick - previous, REQUEST_INTERVAL_TICKS) < 0) {
-                ServerPlayNetworking.send(player, new Reply(request.ticket(), Result.THROTTLED, Optional.empty()));
-                return;
-            }
-            lastRequest.put(player.networkHandler, tick);
-            var state = BoryaWorldState.get(context.server()).orElse(null);
-            if (state == null) {
-                ServerPlayNetworking.send(player, new Reply(request.ticket(), Result.WORLD_UNAVAILABLE, Optional.empty()));
-                return;
-            }
-            var reply = apply(state.registry(), BoryaWorldState.SKILL_COSTS, player.getUuid(), request);
-            if (reply.result() == Result.PURCHASED || reply.result() == Result.SELECTED) {
-                state.markDirty();
-            }
-            ServerPlayNetworking.send(player, reply);
-        });
+        ServerPlayNetworking.registerGlobalReceiver(Request.ID,
+                (request, context) -> receive(request, "", context, lastRequest));
+        ServerPlayNetworking.registerGlobalReceiver(CatalogRequest.ID,
+                (catalog, context) -> receive(catalog.request(), catalog.query(), context, lastRequest));
     }
 
-    static Reply apply(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Request request) {
+    private static void receive(Request request, String query, ServerPlayNetworking.Context context,
+            Map<ServerPlayNetworkHandler, Integer> lastRequest) {
+        var player = context.player();
+        if (!ServerPlayNetworking.canSend(player, Reply.ID)) {
+            return;
+        }
+        int tick = context.server().getTicks();
+        Integer previous = lastRequest.get(player.networkHandler);
+        if (previous != null && Integer.compareUnsigned(tick - previous, REQUEST_INTERVAL_TICKS) < 0) {
+            ServerPlayNetworking.send(player, new Reply(request.ticket(), Result.THROTTLED, Optional.empty()));
+            return;
+        }
+        lastRequest.put(player.networkHandler, tick);
+        var state = BoryaWorldState.get(context.server()).orElse(null);
+        if (state == null) {
+            ServerPlayNetworking.send(player, new Reply(request.ticket(), Result.WORLD_UNAVAILABLE, Optional.empty()));
+            return;
+        }
+        var reply = apply(state.registry(), BoryaWorldState.SKILL_COSTS, player.getUuid(), request, query);
+        if (reply.result() == Result.PURCHASED || reply.result() == Result.SELECTED) {
+            state.markDirty();
+        }
+        ServerPlayNetworking.send(player, reply);
+    }
+
+    static Reply apply(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Request request, String query) {
         Result result = perform(registry, actor, request);
         int page = request.page();
         int pageSize = CompanionMenuPackets.PAGE_SIZE;
-        var candidates = registry.list(actor, CompanionCard.Filter.MINE, "", page * pageSize, pageSize + 1);
+        var candidates = registry.list(actor, CompanionCard.Filter.MINE, query, page * pageSize, pageSize + 1);
         var visible = candidates.stream().limit(pageSize).map(BoryaSkillMenu::card).toList();
         var selected = registry.selected(actor)
                 .flatMap(value -> owned(registry, actor, value.companionId()))

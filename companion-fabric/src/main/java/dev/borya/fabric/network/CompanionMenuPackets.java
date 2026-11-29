@@ -15,6 +15,7 @@ import net.minecraft.util.Identifier;
 public final class CompanionMenuPackets {
     public static final int PAGE_SIZE = 4;
     public static final int MAX_PAGE = 255;
+    public static final int MAX_QUERY_LENGTH = 64;
     private static final int MAX_SKILLS = 8;
     private static final int MAX_SKILL_ID = 32;
 
@@ -61,6 +62,33 @@ public final class CompanionMenuPackets {
 
         @Override
         public Id<Request> getId() {
+            return ID;
+        }
+    }
+
+    public record CatalogRequest(Request request, String query) implements CustomPayload {
+        public static final Id<CatalogRequest> ID = new Id<>(Identifier.of("boryansk", "companion_menu_catalog_v1"));
+        public static final PacketCodec<RegistryByteBuf, CatalogRequest> CODEC =
+                PacketCodec.of(CatalogRequest::write, CatalogRequest::read);
+
+        public CatalogRequest {
+            Objects.requireNonNull(request, "request");
+            if (query.length() > MAX_QUERY_LENGTH) {
+                throw new IllegalArgumentException("Companion search is too long");
+            }
+        }
+
+        private static CatalogRequest read(RegistryByteBuf buf) {
+            return new CatalogRequest(Request.read(buf), buf.readString(MAX_QUERY_LENGTH));
+        }
+
+        private void write(RegistryByteBuf buf) {
+            request.write(buf);
+            buf.writeString(query, MAX_QUERY_LENGTH);
+        }
+
+        @Override
+        public Id<CatalogRequest> getId() {
             return ID;
         }
     }
