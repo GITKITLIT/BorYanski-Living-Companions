@@ -58,10 +58,10 @@ final class BoryaHudSettings {
     }
 
     record Layout(Mode mode, Visibility visibility, Position position, Scale scale, Background background,
-            Animation animation, NotificationFrequency notifications) {}
+            Animation animation, NotificationFrequency notifications, BoryaDisplayId displayId) {}
 
     static final Layout DEFAULT = new Layout(Mode.COMPACT, Visibility.MANUAL, Position.LEFT, Scale.NORMAL,
-            Background.DARK, Animation.FULL, NotificationFrequency.OFF);
+            Background.DARK, Animation.FULL, NotificationFrequency.OFF, BoryaDisplayId.ALIAS);
     private static final Logger LOGGER = LoggerFactory.getLogger(BoryaHudSettings.class);
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("boryansk-hud.properties");
     private Layout current = load();
@@ -80,7 +80,8 @@ final class BoryaHudSettings {
             return new Layout(read(values, "mode", DEFAULT.mode()), read(values, "visibility", DEFAULT.visibility()),
                     read(values, "position", DEFAULT.position()),
                     read(values, "scale", DEFAULT.scale()), read(values, "background", DEFAULT.background()),
-                    read(values, "animation", DEFAULT.animation()), read(values, "notifications", DEFAULT.notifications()));
+                    read(values, "animation", DEFAULT.animation()), read(values, "notifications", DEFAULT.notifications()),
+                    read(values, "displayId", DEFAULT.displayId()));
         } catch (IOException | IllegalArgumentException error) {
             LOGGER.warn("Could not read the companion HUD settings", error);
             return DEFAULT;
@@ -107,6 +108,7 @@ final class BoryaHudSettings {
         values.setProperty("background", layout.background().name());
         values.setProperty("animation", layout.animation().name());
         values.setProperty("notifications", layout.notifications().name());
+        values.setProperty("displayId", layout.displayId().name());
         try {
             Files.createDirectories(path.getParent());
             Path temporary = Files.createTempFile(path.getParent(), "boryansk-hud-", ".tmp");

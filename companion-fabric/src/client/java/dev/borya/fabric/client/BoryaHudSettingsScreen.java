@@ -19,7 +19,7 @@ import net.minecraft.client.gui.widget.CyclingButtonWidget;
 import net.minecraft.text.Text;
 
 final class BoryaHudSettingsScreen extends Screen {
-    private enum Section { APPEARANCE, BEHAVIOR }
+    private enum Section { APPEARANCE, BEHAVIOR, IDENTIFIERS }
 
     private final Screen parent;
     private final BoryaHudSettings settings;
@@ -31,6 +31,7 @@ final class BoryaHudSettingsScreen extends Screen {
     private Background background;
     private Animation animation;
     private NotificationFrequency notifications;
+    private BoryaDisplayId displayId;
     private boolean saveFailed;
     private int top;
     private int actionsY;
@@ -65,12 +66,15 @@ final class BoryaHudSettingsScreen extends Screen {
                     value -> label("percent", value.percent), value -> scale = value);
             cycle("background", Background.values(), background, left, y + 3 * step, controlWidth,
                     value -> background = value);
-        } else {
+        } else if (section == Section.BEHAVIOR) {
             cycle("visibility", Visibility.values(), visibility, left, y, controlWidth, value -> visibility = value)
                     .setTooltip(Tooltip.of(label("visibility.hint")));
             cycle("animation", Animation.values(), animation, left, y + step, controlWidth, value -> animation = value);
             cycle("notifications", NotificationFrequency.values(), notifications, left, y + 2 * step, controlWidth,
                     value -> notifications = value).setTooltip(Tooltip.of(label("notifications.hint")));
+        } else {
+            cycle("display_id", BoryaDisplayId.values(), displayId, left, y, controlWidth, value -> displayId = value)
+                    .setTooltip(Tooltip.of(label("display_id.hint")));
         }
 
         int buttonWidth = (controlWidth - 8) / 3;
@@ -82,7 +86,7 @@ final class BoryaHudSettingsScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.cancel"), button -> close())
                 .dimensions(left + buttonWidth + 4, actionsY, buttonWidth, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), button -> {
-            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background, animation, notifications));
+            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background, animation, notifications, displayId));
             if (!saveFailed) {
                 close();
             }
@@ -108,6 +112,7 @@ final class BoryaHudSettingsScreen extends Screen {
         background = source.background();
         animation = source.animation();
         notifications = source.notifications();
+        displayId = source.displayId();
     }
 
     @Override

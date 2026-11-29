@@ -194,12 +194,20 @@ final class BoryaHudView {
         lastNotificationAt = now;
         var font = client.textRenderer;
         int available = client.getWindow().getScaledWidth() - 16;
-        String id = next.id().toString();
-        if (font.getWidth(message("alert", "", id, reason)) + font.getWidth("…") > available) {
-            id = shortId(next.id());
+        var display = layout.displayId();
+        if (display == BoryaDisplayId.HIDDEN) {
+            int nameWidth = available - font.getWidth(message("alert_hidden", "", reason));
+            client.player.sendMessage(message("alert_hidden", trimText(font, next.name(), nameWidth), reason), true);
+        } else {
+            String id = display.label(next.id()).getString();
+            int idWidth = available - font.getWidth(message("alert", "…", "", reason));
+            if (display == BoryaDisplayId.UUID && font.getWidth(id) > idWidth) {
+                id = BoryaDisplayId.shortUuid(next.id());
+            }
+            id = trimText(font, id, idWidth);
+            int nameWidth = available - font.getWidth(message("alert", "", id, reason));
+            client.player.sendMessage(message("alert", trimText(font, next.name(), nameWidth), id, reason), true);
         }
-        int nameWidth = available - font.getWidth(message("alert", "", id, reason));
-        client.player.sendMessage(message("alert", trimText(font, next.name(), nameWidth), id, reason), true);
     }
 
     void reset() {
@@ -228,7 +236,10 @@ final class BoryaHudView {
         }
         var layout = settings.current();
         boolean detailed = layout.mode() == Mode.DETAILED;
-        int cardHeight = detailed ? DETAILED_HEIGHT : COMPACT_HEIGHT;
+        boolean showId = layout.displayId() != BoryaDisplayId.HIDDEN;
+        Text id = layout.displayId().label(selected.id());
+        int lineHeight = showId ? 11 : 0;
+        int cardHeight = detailed ? DETAILED_HEIGHT - 11 + lineHeight : COMPACT_HEIGHT + lineHeight;
         float preferredScale = layout.scale().percent / 100f;
         float scale;
         int width;
@@ -265,7 +276,7 @@ final class BoryaHudView {
         int x = alignRight ? screenWidth - drawnWidth - MARGIN : MARGIN;
         int bottomY = Math.max(minY, screenHeight - drawnHeight - BOTTOM_RESERVED);
         int y = switch (layout.position()) {
-            case LEFT -> detailed ? Math.min(screenHeight / 3 + 12, bottomY) : screenHeight / 3 + 12;
+            case LEFT -> Math.min(screenHeight / 3 + 12, bottomY);
             case TOP_LEFT, TOP_RIGHT -> minY;
             case BOTTOM_LEFT, BOTTOM_RIGHT -> bottomY;
         };
@@ -276,10 +287,10 @@ final class BoryaHudView {
             matrices.scale(scale, scale, 1);
             renderFrame(context, width, cardHeight, layout.background().color);
             if (detailed) {
-                renderDetailed(context, client.textRenderer, selected, width,
+                renderDetailed(context, client.textRenderer, selected, width, id, lineHeight,
                         visualHealth(selected, Util.getMeasuringTimeMs()));
             } else {
-                renderCompact(context, client.textRenderer, selected, width);
+                renderCompact(context, client.textRenderer, selected, width, id, lineHeight);
             }
         } finally {
             matrices.pop();
@@ -305,37 +316,38 @@ final class BoryaHudView {
         context.fill(0, 0, 2, height, 0xFF927250);
     }
 
-    private static void renderCompact(DrawContext context, TextRenderer font, Card selected, int width) {
-        int right = width - TEXT_RIGHT_PADDING;
-        int available = right - TEXT_LEFT;
-        String suffix = shortId(selected.id());
-        int suffixWidth = font.getWidth(suffix);
-        draw(context, font, selected.name(), TEXT_LEFT, 5, available - suffixWidth - 7, NAME_COLOR);
-        context.drawTextWithShadow(font, suffix, right - suffixWidth, 5, ID_COLOR);
-
-        draw(context, font, status(selected).getString(), TEXT_LEFT, 16, available, STATUS_COLOR);
+    private static void renderCompact(DrawContext context, TextRenderer font, Card selected, int width,
+            Text id, int lineHeight) {
+        int available = width - TEXT_RIGHT_PADDING - TEXT_LEFT;
+        draw(context, font, selected.name(), TEXT_LEFT, 5, available, NAME_COLOR);
+        if (lineHeight > 0) {
+            drawFitted(context, font, id, TEXT_LEFT, 16, available, ID_COLOR);
+        }
+        draw(context, font, status(selected).getString(), TEXT_LEFT, 16 + lineHeight, available, STATUS_COLOR);
         String lives = lives(selected);
         var vitals = selected.healthPercent() >= 0 ? message("vitals", lives, selected.healthPercent())
                 : message("lives", lives);
-        drawFitted(context, font, vitals, TEXT_LEFT, 27, available, VITALS_COLOR);
+        drawFitted(context, font, vitals, TEXT_LEFT, 27 + lineHeight, available, VITALS_COLOR);
     }
 
     private static void renderDetailed(DrawContext context, TextRenderer font, Card selected, int width,
-                                       float visualHealth) {
+            Text id, int lineHeight, float visualHealth) {
         int right = width - TEXT_RIGHT_PADDING;
         int available = right - TEXT_LEFT;
         draw(context, font, selected.name(), TEXT_LEFT, 5, available, NAME_COLOR);
-        drawFitted(context, font, Text.literal(selected.id().toString()), TEXT_LEFT, 16, available, ID_COLOR);
-        context.fill(TEXT_LEFT, 27, right, 28, 0x88927250);
-        drawFitted(context, font, status(selected), TEXT_LEFT, 31, available, STATUS_COLOR);
-        drawFitted(context, font, message("lives", lives(selected)), TEXT_LEFT, 42, available, VITALS_COLOR);
+        if (lineHeight > 0) {
+            drawFitted(context, font, id, TEXT_LEFT, 16, available, ID_COLOR);
+        }
+        context.fill(TEXT_LEFT, 16 + lineHeight, right, 17 + lineHeight, 0x88927250);
+        drawFitted(context, font, status(selected), TEXT_LEFT, 20 + lineHeight, available, STATUS_COLOR);
+        drawFitted(context, font, message("lives", lives(selected)), TEXT_LEFT, 31 + lineHeight, available, VITALS_COLOR);
 
-        context.drawGuiTexture(HEART, TEXT_LEFT, 53, 9, 9);
+        context.drawGuiTexture(HEART, TEXT_LEFT, 42 + lineHeight, 9, 9);
         var health = selected.healthPercent() < 0 ? message("health_unavailable")
                 : message("health", selected.healthPercent());
-        drawFitted(context, font, health, TEXT_LEFT + 13, 53, available - 13, VITALS_COLOR);
+        drawFitted(context, font, health, TEXT_LEFT + 13, 42 + lineHeight, available - 13, VITALS_COLOR);
         if (selected.healthPercent() >= 0) {
-            renderMeter(context, TEXT_LEFT, 63, available, visualHealth / 100f);
+            renderMeter(context, TEXT_LEFT, 52 + lineHeight, available, visualHealth / 100f);
         }
     }
 
@@ -390,11 +402,6 @@ final class BoryaHudView {
         }
         int ellipsisWidth = font.getWidth("…");
         return width < ellipsisWidth ? "" : font.trimToWidth(text, width - ellipsisWidth) + "…";
-    }
-
-    private static String shortId(UUID id) {
-        String uuid = id.toString();
-        return uuid.substring(uuid.length() - 8);
     }
 
     private static Text message(String key, Object... args) {
