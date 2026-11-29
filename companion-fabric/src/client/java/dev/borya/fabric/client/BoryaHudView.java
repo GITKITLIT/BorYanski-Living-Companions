@@ -182,7 +182,7 @@ final class BoryaHudView {
             reason = BoryaClient.lifeStatus(next.status());
         } else if (next.status() == Status.ALIVE && previous.healthPercent() > LOW_HEALTH_PERCENT
                 && needsAttention(next)) {
-            reason = message("low_health", next.healthPercent());
+            reason = message("low_health");
         } else {
             return;
         }

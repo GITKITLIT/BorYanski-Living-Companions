@@ -128,7 +128,7 @@
   "screen.boryansk.hud.notifications.sparse": "Раз в 60 с или реже",
   "screen.boryansk.hud.notifications.hint": "Изменения состояния и низкое здоровье выбранного Бори отображаются над панелью быстрого доступа.",
   "hud.boryansk.alert": "%1$s · %2$s — %3$s",
-  "hud.boryansk.low_health": "Мало здоровья (%s%%)",
+  "hud.boryansk.low_health": "Мало здоровья",
   "screen.boryansk.hud.title": "Настройки HUD",
   "screen.boryansk.hud.position": "Положение",
   "screen.boryansk.hud.position.left": "Слева",

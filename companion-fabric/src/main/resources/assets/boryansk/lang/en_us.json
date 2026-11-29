@@ -128,7 +128,7 @@
   "screen.boryansk.hud.notifications.sparse": "Every 60 s at most",
   "screen.boryansk.hud.notifications.hint": "Alerts for life changes and low health of the selected companion appear above the hotbar.",
   "hud.boryansk.alert": "%1$s · %2$s — %3$s",
-  "hud.boryansk.low_health": "Low health (%s%%)",
+  "hud.boryansk.low_health": "Low health",
   "screen.boryansk.hud.title": "HUD settings",
   "screen.boryansk.hud.position": "Position",
   "screen.boryansk.hud.position.left": "Left",
