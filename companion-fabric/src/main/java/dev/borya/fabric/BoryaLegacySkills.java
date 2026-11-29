@@ -71,6 +71,8 @@ record BoryaLegacySkills(long spentPoints, Set<String> unlocks, int archivedUnlo
             }
             if (id.equals("borya.бой")) {
                 skills.add("combat");
+            } else if (id.equals("borya.шахта")) {
+                skills.add("mining");
             } else if (skills.add("legacy:" + id)) {
                 archived++;
             }

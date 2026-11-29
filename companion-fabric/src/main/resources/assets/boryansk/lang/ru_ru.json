@@ -1,4 +1,6 @@
 {
+  "command.boryansk.bag_out_of_reach": "Подойдите ближе к своему живому Боре, чтобы открыть мешок.",
+  "command.boryansk.bag_unavailable": "Не удалось открыть исходный мешок Бори.",
   "command.boryansk.world_unavailable": "Сохранение компаньонов недоступно. Подробности в журнале сервера.",
   "command.boryansk.no_access": "Среди ваших Борь нет компаньона с таким UUID.",
   "command.boryansk.requires_living_borya": "Выберите живого Борю из оригинального мода.",

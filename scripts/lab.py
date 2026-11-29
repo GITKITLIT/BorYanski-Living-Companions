@@ -21,9 +21,10 @@ LAB = ROOT / '.borya-lab'
 RUNTIME = LAB / 'runtime'
 INSTANCES = {'server': ('BoryaLabServer', 25601), 'client1': ('BoryaTest1', 25599), 'client2': ('BoryaTest2', 25600),
              'companion-server': ('BoryaCompanionServer', 25604), 'companion-client1': ('BoryaCompanion1', 25602),
-             'companion-client2': ('BoryaCompanion2', 25603)}
-COMPANION_INSTANCES = ('companion-server', 'companion-client1', 'companion-client2')
-SERVER_INSTANCES = ('server', 'companion-server')
+             'companion-client2': ('BoryaCompanion2', 25603),
+             'companion-offline-server': ('BoryaCompanionOffline', 25605)}
+COMPANION_INSTANCES = ('companion-server', 'companion-client1', 'companion-client2', 'companion-offline-server')
+SERVER_INSTANCES = ('server', 'companion-server', 'companion-offline-server')
 CLIENT_INSTANCES = tuple(instance for instance in INSTANCES if instance not in SERVER_INSTANCES)
 ORIGINAL_SHA256 = 'b7fbebdf49763d0272e445049c8b7d3add13c35e3fb15f7c3b860263282d7f31'
 API = 'fabric-api-0.116.15+1.21.1.jar'
@@ -95,9 +96,15 @@ def prepare(instance, eula, companion_jar=None):
             'guiScale:2\npauseOnLostFocus:false\nrenderDistance:5\nsimulationDistance:5\nmaxFps:30\n'
             'key_key.mcpfabric.toggle_ai:key.keyboard.f10\n')
     else:
-        props = {'server-ip':'127.0.0.1', 'server-port':'25566' if use_companion else '25565', 'online-mode':'true',
-                 'enforce-secure-profile':'true', 'enable-rcon':'false', 'enable-query':'false',
-                 'level-name':'borya-companions-lab' if use_companion else 'borya-lab',
+        server_port, level_name = {
+            'server': ('25565', 'borya-lab'),
+            'companion-server': ('25566', 'borya-companions-lab'),
+            'companion-offline-server': ('25578', 'borya-offline-test'),
+        }[instance]
+        online = 'false' if instance == 'companion-offline-server' else 'true'
+        props = {'server-ip':'127.0.0.1', 'server-port':server_port, 'online-mode':online,
+                 'enforce-secure-profile':online, 'enable-rcon':'false', 'enable-query':'false',
+                 'level-name':level_name,
                  'level-seed':'424242', 'view-distance':'5', 'simulation-distance':'5'}
         prop_file = run / 'server.properties'
         write_new(prop_file, ''.join(f'{k}={v}\n' for k, v in props.items()))

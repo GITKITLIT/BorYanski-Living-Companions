@@ -53,6 +53,8 @@ final class BoryaCommands {
                 .then(new BoryaReleaseCommand().command())
                 .then(new BoryaRemoveCommand().command())
                 .then(BoryaRecallCommand.command())
+                .then(literal("bag").then(argument("companion", UuidArgumentType.uuid())
+                        .suggests(BoryaCommands::suggestOwned).executes(BoryaCommands::openBag)))
                 .then(literal("stop").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(context -> setStopped(context, true))
                         .then(literal("off").executes(context -> setStopped(context, false)))))
@@ -341,6 +343,20 @@ final class BoryaCommands {
         state.registry().select(actor, companion.id());
         state.markDirty();
         return tell(source, "selected", "Selected %1$s · %2$s.", companion.name(), companion.id().toString());
+    }
+
+    private static int openBag(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
+        var source = context.getSource();
+        var player = source.getPlayerOrThrow();
+        var companion = owned(state(source), player.getUuid(), id(context));
+        var body = companion.entity().map(binding -> BoryaFabric.loadedBorya(source.getServer(), binding)).orElse(null);
+        if (body == null || !BoryaInventoryAccess.withinReach(player, body)) {
+            return fail(source, "bag_out_of_reach", "Move closer to your living companion to open the bag.");
+        }
+        if (!BoryaInventoryAccess.open(player, body)) {
+            return fail(source, "bag_unavailable", "The original companion bag could not be opened.");
+        }
+        return 1;
     }
 
     private static int setStopped(CommandContext<ServerCommandSource> context, boolean stopped) throws CommandSyntaxException {

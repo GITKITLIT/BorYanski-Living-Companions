@@ -1,4 +1,6 @@
 {
+  "command.boryansk.bag_out_of_reach": "Move closer to your living companion to open the bag.",
+  "command.boryansk.bag_unavailable": "The original companion bag could not be opened.",
   "command.boryansk.world_unavailable": "The companion save is unavailable. See the server log.",
   "command.boryansk.no_access": "You do not own a companion with that UUID.",
   "command.boryansk.requires_living_borya": "Select a living Borya from the original mod.",

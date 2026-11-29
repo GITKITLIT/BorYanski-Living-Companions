@@ -25,6 +25,7 @@ import org.lwjgl.glfw.GLFW;
 
 public final class BoryaClient implements ClientModInitializer {
     private static final Identifier BORYA_TYPE = Identifier.of("mcfriend", "borya");
+    private static final String ORIGINAL_SKILLS_SCREEN = "net.donila.friend.client.skills.SkillsScreen";
 
     @Override
     public void onInitializeClient() {
@@ -64,6 +65,11 @@ public final class BoryaClient implements ClientModInitializer {
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             hud.tick(client);
+            var screen = client.currentScreen;
+            if (screen != null && screen.getClass().getName().equals(ORIGINAL_SKILLS_SCREEN)
+                    && client.player != null && ClientPlayNetworking.canSend(Request.ID)) {
+                client.setScreen(new BoryaSkillsScreen(hudSettings, centerSettings, hud::interactedWith));
+            }
             while (toggleHud.wasPressed()) {
                 hud.toggle(client);
             }

@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "dev.borya.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["ServerEntityManagerMixin"],
+  "mixins": ["ServerEntityManagerMixin", "ServerWorldEntityStorage", "OriginalWheelMixin", "OriginalBagMixin"],
   "injectors": { "defaultRequire": 1 }
 }

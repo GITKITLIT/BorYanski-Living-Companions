@@ -35,6 +35,7 @@ final class BoryaLegacySkillsTest {
         data.putInt("очкиБориВзято", 7);
         var opened = new NbtList();
         opened.add(NbtString.of("borya.бой"));
+        opened.add(NbtString.of("borya.шахта"));
         opened.add(NbtString.of("mining"));
         opened.add(NbtString.of("mining"));
         data.put("открытые", opened);
@@ -42,7 +43,7 @@ final class BoryaLegacySkillsTest {
 
         var legacy = BoryaLegacySkills.read(file);
         assertEquals(7, legacy.spentPoints());
-        assertEquals(Set.of("combat", "legacy:mining"), legacy.unlocks());
+        assertEquals(Set.of("combat", "mining", "legacy:mining"), legacy.unlocks());
         assertEquals(1, legacy.archivedUnlocks());
         UUID target = UUID.randomUUID();
         UUID owner = UUID.randomUUID();

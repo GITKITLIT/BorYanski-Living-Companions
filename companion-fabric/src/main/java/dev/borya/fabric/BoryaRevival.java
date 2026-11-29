@@ -2,6 +2,7 @@ package dev.borya.fabric;
 
 import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionLives;
+import dev.borya.fabric.mixin.ServerWorldEntityStorage;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,9 +26,12 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Revival operations run on the logical server and never add chunk tickets. */
 final class BoryaRevival {
+    private static final Logger LOGGER = LoggerFactory.getLogger(BoryaRevival.class);
     private static final int TICK_INTERVAL = 20;
     private static final int BATCH_SIZE = 4;
     private static final String TAG_PREFIX = "boryansk.revival.";
@@ -182,6 +186,14 @@ final class BoryaRevival {
         }
         BoryaEmergencyStop.apply(entity, companion.routine().stopped());
         if (!world.spawnEntity(entity)) {
+            return false;
+        }
+        // The saved plan can adopt this UUID on restart once the entity reaches disk.
+        try {
+            ((ServerWorldEntityStorage) world).boryansk$entityManager().flush();
+        } catch (RuntimeException error) {
+            entity.discard();
+            LOGGER.error("Could not save revived companion {}", companion.id(), error);
             return false;
         }
         if (!finish(state, companion.id(), BoryaFabric.binding(entity, world), trigger, tick)) {
