@@ -1,0 +1,32 @@
+{
+  "slow_real_piper": {
+    "voice": {
+      "sinceReadyMs": 1808,
+      "sinceThinkingMs": 1808,
+      "holdMs": 0,
+      "deviceMs": 5
+    },
+    "caption": {
+      "sinceReadyMs": 1904,
+      "captionLagMs": 96
+    }
+  },
+  "timeout_real_piper": {
+    "caption": {
+      "sinceReadyMs": 3027,
+      "captionLagMs": 0
+    }
+  },
+  "speech_off": {
+    "caption": {
+      "sinceReadyMs": 0,
+      "captionLagMs": 0
+    }
+  },
+  "output_unavailable": {
+    "caption": {
+      "sinceReadyMs": 882,
+      "captionLagMs": 0
+    }
+  }
+}

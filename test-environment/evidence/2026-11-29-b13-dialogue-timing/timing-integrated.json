@@ -1,0 +1,23 @@
+{
+  "screen": {
+    "inWorld": true,
+    "screen": "none",
+    "paused": false,
+    "canJoin": false,
+    "lastWorldId": "sp:timing-offline"
+  },
+  "voice": {
+    "sinceReadyMs": 845,
+    "sinceThinkingMs": 845,
+    "holdMs": 487,
+    "deviceMs": 37
+  },
+  "caption": {
+    "sinceReadyMs": 946,
+    "captionLagMs": 101
+  },
+  "audio": {
+    "samples": 91237,
+    "peak": 3762
+  }
+}

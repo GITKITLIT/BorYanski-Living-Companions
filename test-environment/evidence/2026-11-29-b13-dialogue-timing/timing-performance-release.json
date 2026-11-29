@@ -1,0 +1,711 @@
+{
+  "baseline-dual": {
+    "client_a_frame_ms": {
+      "count": 59,
+      "p95": 367.04,
+      "median": 153.565049
+    },
+    "client_b_frame_ms": {
+      "count": 60,
+      "p95": 319.52,
+      "median": 143.32512400000002
+    },
+    "server_tick_ms": {
+      "count": 201,
+      "p95": 53.7,
+      "median": 49.93455
+    },
+    "peak_rss_mib": {
+      "sum": 3160.3,
+      "piper": 262.0,
+      "server": 687.1,
+      "a": 1109.2,
+      "b": 1104.0
+    },
+    "sinceReadyMs": {
+      "count": 8,
+      "p95": 735,
+      "median": 434.0
+    },
+    "technicalMs": {
+      "count": 8,
+      "p95": 735,
+      "median": 434.0
+    },
+    "holdMs": {
+      "count": 8,
+      "p95": 0,
+      "median": 0.0
+    },
+    "sinceThinkingMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "deviceMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "speech_events": [
+      {
+        "client": "a",
+        "sinceCaptionMs": 424,
+        "sinceReadyMs": 424,
+        "technicalMs": 424,
+        "holdMs": 0
+      },
+      {
+        "client": "a",
+        "sinceCaptionMs": 318,
+        "sinceReadyMs": 318,
+        "technicalMs": 318,
+        "holdMs": 0
+      },
+      {
+        "client": "a",
+        "sinceCaptionMs": 390,
+        "sinceReadyMs": 390,
+        "technicalMs": 390,
+        "holdMs": 0
+      },
+      {
+        "client": "a",
+        "sinceCaptionMs": 24,
+        "sinceReadyMs": 24,
+        "technicalMs": 24,
+        "holdMs": 0
+      },
+      {
+        "client": "b",
+        "sinceCaptionMs": 735,
+        "sinceReadyMs": 735,
+        "technicalMs": 735,
+        "holdMs": 0
+      },
+      {
+        "client": "b",
+        "sinceCaptionMs": 620,
+        "sinceReadyMs": 620,
+        "technicalMs": 620,
+        "holdMs": 0
+      },
+      {
+        "client": "b",
+        "sinceCaptionMs": 444,
+        "sinceReadyMs": 444,
+        "technicalMs": 444,
+        "holdMs": 0
+      },
+      {
+        "client": "b",
+        "sinceCaptionMs": 577,
+        "sinceReadyMs": 577,
+        "technicalMs": 577,
+        "holdMs": 0
+      }
+    ],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "baseline-off": {
+    "client_a_frame_ms": {
+      "count": 58,
+      "p95": 313.63,
+      "median": 158.603931
+    },
+    "client_b_frame_ms": {
+      "count": 59,
+      "p95": 312.35,
+      "median": 157.526491
+    },
+    "server_tick_ms": {
+      "count": 202,
+      "p95": 53.95,
+      "median": 49.8596465
+    },
+    "peak_rss_mib": {
+      "sum": 3023.2,
+      "piper": 213.2,
+      "server": 683.5,
+      "a": 1068.1,
+      "b": 1065.7
+    },
+    "sinceReadyMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "technicalMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "holdMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "sinceThinkingMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "deviceMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "speech_events": [],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "baseline-one": {
+    "client_a_frame_ms": {
+      "count": 71,
+      "p95": 230.67,
+      "median": 129.175749
+    },
+    "client_b_frame_ms": {
+      "count": 71,
+      "p95": 229.34,
+      "median": 126.291262
+    },
+    "server_tick_ms": {
+      "count": 201,
+      "p95": 53.48,
+      "median": 49.791714
+    },
+    "peak_rss_mib": {
+      "sum": 3092.5,
+      "piper": 220.4,
+      "server": 686.4,
+      "a": 1100.6,
+      "b": 1112.7
+    },
+    "sinceReadyMs": {
+      "count": 4,
+      "p95": 515,
+      "median": 319.5
+    },
+    "technicalMs": {
+      "count": 4,
+      "p95": 515,
+      "median": 319.5
+    },
+    "holdMs": {
+      "count": 4,
+      "p95": 0,
+      "median": 0.0
+    },
+    "sinceThinkingMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "deviceMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "speech_events": [
+      {
+        "client": "a",
+        "sinceCaptionMs": 315,
+        "sinceReadyMs": 315,
+        "technicalMs": 315,
+        "holdMs": 0
+      },
+      {
+        "client": "a",
+        "sinceCaptionMs": 515,
+        "sinceReadyMs": 515,
+        "technicalMs": 515,
+        "holdMs": 0
+      },
+      {
+        "client": "a",
+        "sinceCaptionMs": 271,
+        "sinceReadyMs": 271,
+        "technicalMs": 271,
+        "holdMs": 0
+      },
+      {
+        "client": "a",
+        "sinceCaptionMs": 324,
+        "sinceReadyMs": 324,
+        "technicalMs": 324,
+        "holdMs": 0
+      }
+    ],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "release-dual": {
+    "client_a_frame_ms": {
+      "count": 54,
+      "p95": 353.9,
+      "median": 152.769029
+    },
+    "client_b_frame_ms": {
+      "count": 51,
+      "p95": 364.97,
+      "median": 173.069724
+    },
+    "server_tick_ms": {
+      "count": 200,
+      "p95": 55.07,
+      "median": 49.7994505
+    },
+    "peak_rss_mib": {
+      "sum": 3263.8,
+      "piper": 261.8,
+      "server": 805.7,
+      "a": 1101.2,
+      "b": 1104.0
+    },
+    "sinceReadyMs": {
+      "count": 8,
+      "p95": 949,
+      "median": 859.0
+    },
+    "technicalMs": {
+      "count": 8,
+      "p95": 854,
+      "median": 500.5
+    },
+    "holdMs": {
+      "count": 8,
+      "p95": 573,
+      "median": 345.0
+    },
+    "sinceThinkingMs": {
+      "count": 8,
+      "p95": 950,
+      "median": 859.0
+    },
+    "deviceMs": {
+      "count": 8,
+      "p95": 48,
+      "median": 8.0
+    },
+    "speech_events": [
+      {
+        "client": "a",
+        "sinceReadyMs": 823,
+        "sinceThinkingMs": 823,
+        "holdMs": 573,
+        "deviceMs": 15,
+        "technicalMs": 250
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 886,
+        "sinceThinkingMs": 886,
+        "holdMs": 310,
+        "deviceMs": 9,
+        "technicalMs": 576
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 805,
+        "sinceThinkingMs": 805,
+        "holdMs": 380,
+        "deviceMs": 7,
+        "technicalMs": 425
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 854,
+        "sinceThinkingMs": 854,
+        "holdMs": 0,
+        "deviceMs": 3,
+        "technicalMs": 854
+      },
+      {
+        "client": "b",
+        "sinceReadyMs": 851,
+        "sinceThinkingMs": 851,
+        "holdMs": 550,
+        "deviceMs": 48,
+        "technicalMs": 301
+      },
+      {
+        "client": "b",
+        "sinceReadyMs": 864,
+        "sinceThinkingMs": 864,
+        "holdMs": 510,
+        "deviceMs": 2,
+        "technicalMs": 354
+      },
+      {
+        "client": "b",
+        "sinceReadyMs": 887,
+        "sinceThinkingMs": 887,
+        "holdMs": 211,
+        "deviceMs": 24,
+        "technicalMs": 676
+      },
+      {
+        "client": "b",
+        "sinceReadyMs": 949,
+        "sinceThinkingMs": 950,
+        "holdMs": 221,
+        "deviceMs": 4,
+        "technicalMs": 728
+      }
+    ],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "release-fixture": {
+    "client_a_frame_ms": {
+      "count": 78,
+      "p95": 177.53,
+      "median": 121.8737525
+    },
+    "client_b_frame_ms": {
+      "count": 72,
+      "p95": 188.97,
+      "median": 133.9819455
+    },
+    "server_tick_ms": {
+      "count": 201,
+      "p95": 52.95,
+      "median": 49.950602
+    },
+    "peak_rss_mib": {
+      "sum": 3266.7,
+      "piper": 260.9,
+      "server": 803.0,
+      "a": 1101.9,
+      "b": 1108.5
+    },
+    "sinceReadyMs": {
+      "count": 4,
+      "p95": 898,
+      "median": 839.0
+    },
+    "technicalMs": {
+      "count": 4,
+      "p95": 139,
+      "median": 82.0
+    },
+    "holdMs": {
+      "count": 4,
+      "p95": 799,
+      "median": 798.5
+    },
+    "sinceThinkingMs": {
+      "count": 4,
+      "p95": 898,
+      "median": 839.0
+    },
+    "deviceMs": {
+      "count": 4,
+      "p95": 14,
+      "median": 7.5
+    },
+    "speech_events": [
+      {
+        "client": "a",
+        "sinceReadyMs": 814,
+        "sinceThinkingMs": 814,
+        "holdMs": 798,
+        "deviceMs": 2,
+        "technicalMs": 16
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 864,
+        "sinceThinkingMs": 864,
+        "holdMs": 799,
+        "deviceMs": 13,
+        "technicalMs": 65
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 898,
+        "sinceThinkingMs": 898,
+        "holdMs": 799,
+        "deviceMs": 14,
+        "technicalMs": 99
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 803,
+        "sinceThinkingMs": 803,
+        "holdMs": 664,
+        "deviceMs": 2,
+        "technicalMs": 139
+      }
+    ],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "release-muted-client": {
+    "client_a_frame_ms": {
+      "count": 68,
+      "p95": 214.84,
+      "median": 135.082694
+    },
+    "client_b_frame_ms": {
+      "count": 64,
+      "p95": 241.54,
+      "median": 142.8270225
+    },
+    "server_tick_ms": {
+      "count": 201,
+      "p95": 52.97,
+      "median": 49.961202
+    },
+    "peak_rss_mib": {
+      "sum": 3376.7,
+      "piper": 259.9,
+      "server": 804.9,
+      "a": 1108.6,
+      "b": 1207.4
+    },
+    "sinceReadyMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "technicalMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "holdMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "sinceThinkingMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "deviceMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "speech_events": [],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "release-off": {
+    "client_a_frame_ms": {
+      "count": 43,
+      "p95": 321.02,
+      "median": 243.606395
+    },
+    "client_b_frame_ms": {
+      "count": 42,
+      "p95": 339.24,
+      "median": 215.305067
+    },
+    "server_tick_ms": {
+      "count": 205,
+      "p95": 54.15,
+      "median": 49.79524
+    },
+    "peak_rss_mib": {
+      "sum": 3199.6,
+      "piper": 261.9,
+      "server": 791.3,
+      "a": 1091.8,
+      "b": 1059.4
+    },
+    "sinceReadyMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "technicalMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "holdMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "sinceThinkingMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "deviceMs": {
+      "count": 0,
+      "p95": null,
+      "median": null
+    },
+    "speech_events": [],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "release-one": {
+    "client_a_frame_ms": {
+      "count": 58,
+      "p95": 273.0,
+      "median": 161.3693755
+    },
+    "client_b_frame_ms": {
+      "count": 55,
+      "p95": 296.71,
+      "median": 168.629564
+    },
+    "server_tick_ms": {
+      "count": 201,
+      "p95": 53.13,
+      "median": 49.944296
+    },
+    "peak_rss_mib": {
+      "sum": 3218.6,
+      "piper": 261.8,
+      "server": 802.1,
+      "a": 1099.2,
+      "b": 1091.0
+    },
+    "sinceReadyMs": {
+      "count": 4,
+      "p95": 934,
+      "median": 889.5
+    },
+    "technicalMs": {
+      "count": 4,
+      "p95": 395,
+      "median": 346.5
+    },
+    "holdMs": {
+      "count": 4,
+      "p95": 635,
+      "median": 578.0
+    },
+    "sinceThinkingMs": {
+      "count": 4,
+      "p95": 934,
+      "median": 889.5
+    },
+    "deviceMs": {
+      "count": 4,
+      "p95": 42,
+      "median": 19.5
+    },
+    "speech_events": [
+      {
+        "client": "a",
+        "sinceReadyMs": 844,
+        "sinceThinkingMs": 845,
+        "holdMs": 631,
+        "deviceMs": 42,
+        "technicalMs": 213
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 919,
+        "sinceThinkingMs": 919,
+        "holdMs": 525,
+        "deviceMs": 22,
+        "technicalMs": 394
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 860,
+        "sinceThinkingMs": 860,
+        "holdMs": 465,
+        "deviceMs": 16,
+        "technicalMs": 395
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 934,
+        "sinceThinkingMs": 934,
+        "holdMs": 635,
+        "deviceMs": 17,
+        "technicalMs": 299
+      }
+    ],
+    "guest_cpu_p50_pct": 100.0
+  },
+  "release-repeat-one": {
+    "client_a_frame_ms": {
+      "count": 42,
+      "p95": 465.62,
+      "median": 194.701097
+    },
+    "client_b_frame_ms": {
+      "count": 38,
+      "p95": 454.46,
+      "median": 240.8209435
+    },
+    "server_tick_ms": {
+      "count": 201,
+      "p95": 59.61,
+      "median": 49.671859
+    },
+    "peak_rss_mib": {
+      "sum": 3270.9,
+      "piper": 260.7,
+      "server": 803.1,
+      "a": 1102.7,
+      "b": 1107.7
+    },
+    "sinceReadyMs": {
+      "count": 4,
+      "p95": 1096,
+      "median": 932.0
+    },
+    "technicalMs": {
+      "count": 4,
+      "p95": 393,
+      "median": 340.0
+    },
+    "holdMs": {
+      "count": 4,
+      "p95": 796,
+      "median": 649.5
+    },
+    "sinceThinkingMs": {
+      "count": 4,
+      "p95": 1096,
+      "median": 932.0
+    },
+    "deviceMs": {
+      "count": 4,
+      "p95": 27,
+      "median": 20.0
+    },
+    "speech_events": [
+      {
+        "client": "a",
+        "sinceReadyMs": 967,
+        "sinceThinkingMs": 967,
+        "holdMs": 795,
+        "deviceMs": 27,
+        "technicalMs": 172
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 897,
+        "sinceThinkingMs": 897,
+        "holdMs": 504,
+        "deviceMs": 15,
+        "technicalMs": 393
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 1096,
+        "sinceThinkingMs": 1096,
+        "holdMs": 796,
+        "deviceMs": 14,
+        "technicalMs": 300
+      },
+      {
+        "client": "a",
+        "sinceReadyMs": 864,
+        "sinceThinkingMs": 864,
+        "holdMs": 484,
+        "deviceMs": 25,
+        "technicalMs": 380
+      }
+    ],
+    "guest_cpu_p50_pct": 100.0
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "event": "[18:26:20] [borya-audio/INFO]: Borya voice started turn=dfe577a0-d5f1-4bc4-9b47-ecb48dac4f6f companion=f4e3bbdf-52cd-4b12-bf1c-62122c22695c meow=2 sinceReadyMs=44 sinceThinkingMs=44 holdMs=0 deviceMs=43",
+  "piper_requests_before": 67,
+  "piper_requests_after": 67
+}

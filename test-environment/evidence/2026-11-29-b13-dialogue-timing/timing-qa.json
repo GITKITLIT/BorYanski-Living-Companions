@@ -1,0 +1,85 @@
+{
+  "fast": {
+    "voice": {
+      "sinceReadyMs": 885,
+      "sinceThinkingMs": 885,
+      "holdMs": 799,
+      "deviceMs": 6
+    },
+    "caption": {
+      "sinceReadyMs": 893,
+      "captionLagMs": 8
+    },
+    "audio_a": {
+      "samples": 88705,
+      "peak": 16244
+    },
+    "audio_b": {
+      "samples": 37460,
+      "peak": 0
+    }
+  },
+  "ui_during_synthesis": {
+    "before": [
+      "BoryaCompanion1 has the following entity data: [7.5d, 113.0d, -5.5d]"
+    ],
+    "after": [
+      "BoryaCompanion1 has the following entity data: [7.5d, 113.0d, -3.138131154719959d]"
+    ],
+    "menu": {
+      "inWorld": true,
+      "screen": "other",
+      "title": "Companion skills",
+      "paused": false,
+      "canJoin": false,
+      "lastWorldId": "mp:212b5ced35c12509"
+    }
+  },
+  "slow_valid": {
+    "voice": {
+      "sinceReadyMs": 2056,
+      "sinceThinkingMs": 2056,
+      "holdMs": 0,
+      "deviceMs": 1
+    },
+    "caption": {
+      "sinceReadyMs": 2163,
+      "captionLagMs": 106
+    }
+  },
+  "deadline": {
+    "caption": {
+      "sinceReadyMs": 2980,
+      "captionLagMs": 0
+    },
+    "event": "provider"
+  },
+  "provider_rejected": {
+    "caption": {
+      "sinceReadyMs": 0,
+      "captionLagMs": 0
+    }
+  },
+  "speech_off": {
+    "caption": {
+      "sinceReadyMs": 0,
+      "captionLagMs": 0
+    }
+  },
+  "two_speakers": {
+    "captions": 2,
+    "voices": 2,
+    "ids": [
+      "a1587c35-b64b-479c-9c12-f04acaf6bf62",
+      "f4e3bbdf-52cd-4b12-bf1c-62122c22695c"
+    ],
+    "events": [
+      "[18:23:37] [borya-audio/INFO]: Borya voice started turn=a0c55869-8555-4798-8175-bf48d6edcc00 companion=a1587c35-b64b-479c-9c12-f04acaf6bf62 meow=-1 sinceReadyMs=790 sinceThinkingMs=799 holdMs=784 deviceMs=1",
+      "[18:23:38] [borya-audio/INFO]: Borya voice started turn=ec759a1c-ac84-42e3-a5d8-4cfb1e363e43 companion=f4e3bbdf-52cd-4b12-bf1c-62122c22695c meow=-1 sinceReadyMs=1426 sinceThinkingMs=1434 holdMs=783 deviceMs=11"
+    ]
+  },
+  "disconnect": {
+    "thinking": "[18:23:43] [Render thread/INFO]: Borya dialogue thinking turn=30e1f747-d5c6-46b0-ba08-c78ebc99c9cd companion=a1587c35-b64b-479c-9c12-f04acaf6bf62",
+    "cancel": "[18:23:43] [Render thread/INFO]: Borya dialogue cancelled turn=30e1f747-d5c6-46b0-ba08-c78ebc99c9cd companion=a1587c35-b64b-479c-9c12-f04acaf6bf62"
+  }
+}
