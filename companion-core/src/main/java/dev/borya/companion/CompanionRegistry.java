@@ -3,6 +3,7 @@ package dev.borya.companion;
 import dev.borya.companion.CompanionSkillRegistry.PurchaseResult;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -14,10 +15,9 @@ import java.util.UUID;
 /** One authoritative registry per server world. The adapter owns game entities and durable saves. */
 public final class CompanionRegistry {
     public static final int EXPERIENCE_PER_SKILL_POINT = 5;
+    public static final int MAX_FAVORITES = 64;
     private static final int SNAPSHOT_VERSION = 1;
     private static final long OWNERSHIP_OFFER_TICKS = 1_200;
-    private static final Comparator<CompanionCard> CARD_ORDER = Comparator
-            .comparing(CompanionCard::name, String.CASE_INSENSITIVE_ORDER).thenComparing(CompanionCard::companionId);
 
     private final CompanionSkillRegistry skills;
     private final CompanionLives.Policy defaultLifePolicy;
@@ -25,6 +25,7 @@ public final class CompanionRegistry {
     private final Map<UUID, Entry> companions = new HashMap<>();
     private final Map<UUID, UUID> entityOwners = new HashMap<>();
     private final Map<UUID, UUID> selections = new HashMap<>();
+    private final Map<UUID, Set<UUID>> favorites = new HashMap<>();
     private boolean legacySkillsImported;
 
     public CompanionRegistry(Map<String, Integer> skillCosts, CompanionLives.Policy defaultLifePolicy, int ownerLimit) {
@@ -216,19 +217,39 @@ public final class CompanionRegistry {
         return true;
     }
 
-    public synchronized List<CompanionCard> list(UUID viewer, CompanionCard.Filter filter, String query,
+    public List<CompanionCard> list(UUID viewer, CompanionCard.Filter filter, String query,
             int offset, int limit) {
+        return list(viewer, new CompanionCard.Query(filter, CompanionCard.LifeFilter.ALL, query,
+                CompanionCard.NameOrder.ASCENDING, false, Optional.empty()), offset, limit);
+    }
+
+    public synchronized List<CompanionCard> list(UUID viewer, CompanionCard.Query query, int offset, int limit) {
         Objects.requireNonNull(viewer, "viewer");
-        Objects.requireNonNull(filter, "filter");
-        if (query.length() > 64 || offset < 0 || limit < 1 || limit > 100) {
+        if (query.text().length() > 64 || offset < 0 || limit < 1 || limit > 100) {
             throw new IllegalArgumentException("Invalid companion search or page bounds");
         }
-        String needle = query.strip().toLowerCase(Locale.ROOT);
-        return companions.values().stream().map(entry -> entry.card(viewer))
-                .filter(card -> matches(card, filter, viewer))
+        if (offset >= companions.size()) {
+            return List.of();
+        }
+        String needle = query.text().strip().toLowerCase(Locale.ROOT);
+        var entries = query.favoritesOnly() ? favorites.getOrDefault(viewer, Set.of()).stream().map(companions::get)
+                : companions.values().stream();
+        var dimension = query.dimension().orElse(null);
+        return entries.map(entry -> entry.card(viewer))
+                .filter(card -> matches(card, query.filter(), viewer))
+                .filter(card -> dimension == null || dimension.matches(card.dimension()))
                 .filter(card -> card.name().toLowerCase(Locale.ROOT).contains(needle)
                         || card.companionId().toString().contains(needle))
-                .sorted(CARD_ORDER).skip(offset).limit(limit).toList();
+                .filter(card -> matchesLifeFilter(card, query))
+                .sorted(query.order().comparator()).skip(offset).limit(limit).toList();
+    }
+
+    private boolean matchesLifeFilter(CompanionCard card, CompanionCard.Query query) {
+        if (query.lifeFilter() == CompanionCard.LifeFilter.NEEDS_HELP && card.status() == CompanionLives.Status.ALIVE) {
+            var binding = companions.get(card.companionId()).entity;
+            return binding != null && query.lowHealth().test(binding);
+        }
+        return query.lifeFilter().matches(card.status());
     }
 
     public synchronized boolean select(UUID viewer, UUID companionId) {
@@ -242,6 +263,35 @@ public final class CompanionRegistry {
 
     public synchronized Optional<CompanionCard> selected(UUID viewer) {
         return Optional.ofNullable(companions.get(selections.get(viewer))).map(entry -> entry.card(viewer));
+    }
+
+    public enum FavoriteResult { UPDATED, UNCHANGED, MISSING, LIMIT }
+
+    public synchronized Set<UUID> favorites(UUID viewer) {
+        return Set.copyOf(favorites.getOrDefault(viewer, Set.of()));
+    }
+
+    public synchronized FavoriteResult setFavorite(UUID viewer, UUID target, boolean marked) {
+        Objects.requireNonNull(viewer, "viewer");
+        if (!companions.containsKey(target)) {
+            return FavoriteResult.MISSING;
+        }
+        var current = favorites.get(viewer);
+        if (marked == (current != null && current.contains(target))) {
+            return FavoriteResult.UNCHANGED;
+        }
+        if (marked) {
+            if (current != null && current.size() >= MAX_FAVORITES) {
+                return FavoriteResult.LIMIT;
+            }
+            favorites.computeIfAbsent(viewer, ignored -> new HashSet<>()).add(target);
+        } else {
+            current.remove(target);
+            if (current.isEmpty()) {
+                favorites.remove(viewer);
+            }
+        }
+        return FavoriteResult.UPDATED;
     }
 
     public synchronized boolean updateProfile(UUID actor, UUID companionId, CompanionProfile profile) {
@@ -416,6 +466,7 @@ public final class CompanionRegistry {
             entityOwners.remove(entry.entity.entityId(), companionId);
         }
         selections.values().removeIf(companionId::equals);
+        favorites.values().removeIf(marked -> marked.remove(companionId) && marked.isEmpty());
         skills.unregister(companionId);
         companions.remove(companionId);
         return true;
@@ -429,16 +480,24 @@ public final class CompanionRegistry {
     }
 
     public record Snapshot(int version, List<Companion> companions, Map<UUID, UUID> selections,
-            boolean legacySkillsImported) {
+            boolean legacySkillsImported, Map<UUID, Set<UUID>> favorites) {
         public Snapshot {
             companions = List.copyOf(companions);
             selections = Map.copyOf(selections);
+            var immutableFavorites = new HashMap<UUID, Set<UUID>>();
+            favorites.forEach((viewer, marked) -> immutableFavorites.put(viewer, Set.copyOf(marked)));
+            favorites = Map.copyOf(immutableFavorites);
+        }
+
+        public Snapshot(int version, List<Companion> companions, Map<UUID, UUID> selections,
+                boolean legacySkillsImported) {
+            this(version, companions, selections, legacySkillsImported, Map.of());
         }
     }
 
     public synchronized Snapshot snapshot() {
         var records = companions.values().stream().map(Entry::snapshot).sorted(Comparator.comparing(Companion::id)).toList();
-        return new Snapshot(SNAPSHOT_VERSION, records, selections, legacySkillsImported);
+        return new Snapshot(SNAPSHOT_VERSION, records, selections, legacySkillsImported, favorites);
     }
 
     public static CompanionRegistry restore(Map<String, Integer> skillCosts, CompanionLives.Policy defaultLifePolicy,
@@ -453,6 +512,14 @@ public final class CompanionRegistry {
                 throw new IllegalArgumentException("Selection references an unknown companion: " + target);
             }
             registry.selections.put(viewer, target);
+        });
+        snapshot.favorites().forEach((viewer, marked) -> {
+            if (marked.size() > MAX_FAVORITES || !registry.companions.keySet().containsAll(marked)) {
+                throw new IllegalArgumentException("Invalid companion favorites");
+            }
+            if (!marked.isEmpty()) {
+                registry.favorites.put(viewer, new HashSet<>(marked));
+            }
         });
         registry.legacySkillsImported = snapshot.legacySkillsImported();
         return registry;
@@ -480,11 +547,8 @@ public final class CompanionRegistry {
             case ALL -> true;
             case MINE -> card.ownerId().equals(Optional.of(viewer));
             case UNOWNED -> card.ownerId().isEmpty();
-            case REVIVING -> switch (card.status()) {
-                case REVIVING, WAITING_FOR_ITEM, WAITING_FOR_ADMIN -> true;
-                default -> false;
-            };
-            case ARCHIVED -> card.status() == CompanionLives.Status.ARCHIVED;
+            case REVIVING -> CompanionCard.LifeFilter.REVIVING.matches(card.status());
+            case ARCHIVED -> CompanionCard.LifeFilter.ARCHIVED.matches(card.status());
         };
     }
 

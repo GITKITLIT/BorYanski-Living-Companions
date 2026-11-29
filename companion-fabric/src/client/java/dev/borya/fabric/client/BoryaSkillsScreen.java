@@ -1,11 +1,21 @@
 package dev.borya.fabric.client;
 
+import dev.borya.companion.CompanionCard.LifeFilter;
+import dev.borya.companion.CompanionCard.NameOrder;
 import dev.borya.companion.CompanionLives;
 import dev.borya.fabric.network.CompanionMenuPackets;
 import dev.borya.fabric.network.CompanionMenuPackets.Action;
 import dev.borya.fabric.network.CompanionMenuPackets.Card;
 import dev.borya.fabric.network.CompanionMenuPackets.CatalogRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.CatalogScope;
 import dev.borya.fabric.network.CompanionMenuPackets.Details;
+import dev.borya.fabric.network.CompanionMenuPackets.DimensionScope;
+import dev.borya.fabric.network.CompanionMenuPackets.FavoriteRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.FilteredCatalogRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogReply;
+import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.QuickAction;
+import dev.borya.fabric.network.CompanionMenuPackets.QuickActionRequest;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionMenuPackets.Skill;
@@ -15,13 +25,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.ClickableWidget;
+import net.minecraft.client.gui.widget.CyclingButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
@@ -29,6 +43,7 @@ import org.lwjgl.glfw.GLFW;
 final class BoryaSkillsScreen extends Screen {
     private static final int PANEL_HEIGHT = 232;
     private static final int SEARCH_BUTTON_WIDTH = 60;
+    private static final int ACTIONS_BUTTON_WIDTH = 70;
     private static final int SEARCH_Y = 29;
     private static final int COMPANION_NAV_Y = 151;
     private static final int SKILL_NAV_Y = 165;
@@ -38,11 +53,19 @@ final class BoryaSkillsScreen extends Screen {
     private static final int BODY = 0xFFF2EDE5;
     private static final int MUTED = 0xFFC6BEB2;
 
-    private final Map<String, ButtonWidget> buttons = new HashMap<>();
+    private final Map<String, ClickableWidget> buttons = new HashMap<>();
     private String focusKey;
     private TextFieldWidget searchField;
-    private String viewQuery = "";
-    private String submittedQuery = "";
+    private boolean lifeFilterSupported;
+    private boolean publicCatalogSupported;
+    private boolean quickActionsSupported;
+    private boolean publicCatalog;
+    private boolean showActions;
+    private UUID inspectedId;
+    private Set<UUID> visibleFavorites = Set.of();
+    private SearchCriteria appliedSearch = new SearchCriteria("", LifeFilter.ALL, CatalogScope.ALL, NameOrder.ASCENDING,
+            false, DimensionScope.ALL);
+    private SearchCriteria submittedSearch = appliedSearch;
     private View view;
     private UUID pending;
     private long sentAt;
@@ -71,7 +94,10 @@ final class BoryaSkillsScreen extends Screen {
         detailsWidth = left + panelWidth - 10 - detailsX;
 
         if (!opened) {
-            if (ClientPlayNetworking.canSend(CatalogRequest.ID)) {
+            lifeFilterSupported = ClientPlayNetworking.canSend(FilteredCatalogRequest.ID);
+            publicCatalogSupported = ClientPlayNetworking.canSend(PublicCatalogRequest.ID);
+            quickActionsSupported = ClientPlayNetworking.canSend(QuickActionRequest.ID);
+            if (lifeFilterSupported || ClientPlayNetworking.canSend(CatalogRequest.ID)) {
                 var prompt = label("search_hint");
                 searchField = new TextFieldWidget(textRenderer, detailsX, top + SEARCH_Y, detailsWidth, 19, prompt);
                 searchField.setMaxLength(CompanionMenuPackets.MAX_QUERY_LENGTH);
@@ -95,7 +121,7 @@ final class BoryaSkillsScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (searchField != null && getFocused() == searchField
                 && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
-            request(0, Action.VIEW, null, null, searchField.getText().strip());
+            search(appliedSearch.filter(), appliedSearch.scope());
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -116,31 +142,66 @@ final class BoryaSkillsScreen extends Screen {
     }
 
     private void request(int page, Action action, UUID target, String skill) {
-        request(page, action, target, skill, viewQuery);
+        request(page, action, target, skill, appliedSearch);
     }
 
-    private void request(int page, Action action, UUID target, String skill, String query) {
+    private void request(int page, Action action, UUID target, String skill, SearchCriteria search) {
         if (pending != null) {
             return;
         }
-        if (!ClientPlayNetworking.canSend(Request.ID)
-                || (!query.isEmpty() && !ClientPlayNetworking.canSend(CatalogRequest.ID))) {
+        var ticket = UUID.randomUUID();
+        send(ticket, payload(ticket, page, action, target, skill, search), search);
+    }
+
+    private void send(UUID ticket, CustomPayload payload, SearchCriteria search) {
+        if (!ClientPlayNetworking.canSend(payload.getId())) {
             view = null;
             skillPage = 0;
             status = label("server_unavailable");
             needsLayout = true;
             return;
         }
-        pending = UUID.randomUUID();
-        submittedQuery = query;
+        pending = ticket;
+        submittedSearch = search;
         sentAt = Util.getMeasuringTimeMs();
         status = label("loading");
         needsLayout = true;
-        var request = new Request(pending, page, action, Optional.ofNullable(target), Optional.ofNullable(skill));
-        ClientPlayNetworking.send(query.isEmpty() ? request : new CatalogRequest(request, query));
+        ClientPlayNetworking.send(payload);
+    }
+
+    private CustomPayload payload(UUID ticket, int page, Action action, UUID target, String skill, SearchCriteria search) {
+        if (publicCatalog) {
+            return catalogRequest(ticket, page, search);
+        }
+        var request = new Request(ticket, page, action, Optional.ofNullable(target), Optional.ofNullable(skill));
+        if (lifeFilterSupported && search.isFiltered(false)) {
+            return filteredCatalogRequest(request, search);
+        }
+        return search.query().isEmpty() ? request : new CatalogRequest(request, search.query());
+    }
+
+    private static FilteredCatalogRequest filteredCatalogRequest(Request request, SearchCriteria search) {
+        return new FilteredCatalogRequest(new CatalogRequest(request, search.query()), search.filter(), search.dimension());
+    }
+
+    private static PublicCatalogRequest catalogRequest(UUID ticket, int page, SearchCriteria search) {
+        return new PublicCatalogRequest(ticket, page, search.query(), search.filter(), search.scope(), search.order(),
+                search.favoritesOnly());
     }
 
     void accept(Reply reply) {
+        if (!publicCatalog) {
+            accept(reply, Set.of());
+        }
+    }
+
+    void accept(PublicCatalogReply reply) {
+        if (publicCatalog) {
+            accept(reply.reply(), reply.favorites());
+        }
+    }
+
+    private void accept(Reply reply, Set<UUID> favorites) {
         if (!reply.ticket().equals(pending)) {
             return;
         }
@@ -154,7 +215,11 @@ final class BoryaSkillsScreen extends Screen {
             }
             default -> {
                 view = reply.view().orElse(null);
-                viewQuery = submittedQuery;
+                appliedSearch = submittedSearch;
+                visibleFavorites = favorites;
+                if (publicCatalog && inspectedCard() == null) {
+                    inspectedId = null;
+                }
                 status = switch (reply.result()) {
                     case VIEWED, SELECTED -> null;
                     default -> label("result." + reply.result().name().toLowerCase(Locale.ROOT));
@@ -185,20 +250,34 @@ final class BoryaSkillsScreen extends Screen {
         clearChildren();
         buttons.clear();
         boolean ready = pending == null;
+        if (lifeFilterSupported) {
+            addLifeFilter(ready);
+        }
         if (searchField != null) {
             addDrawableChild(searchField);
             button("search", label("search"), null, detailsX + detailsWidth - SEARCH_BUTTON_WIDTH, top + SEARCH_Y,
-                    SEARCH_BUTTON_WIDTH, ready, () -> request(0, Action.VIEW, null, null, searchField.getText().strip()));
+                    SEARCH_BUTTON_WIDTH, ready, () -> search(appliedSearch.filter(), appliedSearch.scope()));
+        }
+        if (publicCatalog) {
+            addCatalogScope(ready);
+            addCatalogOrder(ready);
+            addFavoriteControls(ready);
+        } else if (lifeFilterSupported) {
+            addDimensionFilter(ready);
         }
         if (view != null) {
             addCards(ready);
         }
         var details = selected();
         if (details != null) {
-            addSkills(details, ready);
+            addSelectedControls(details, ready);
         }
         int footerY = top + 204;
         int right = left + panelWidth - 10;
+        if (publicCatalogSupported) {
+            button("catalog", label(publicCatalog ? "mine" : "open_catalog"), null,
+                    left + 10, footerY, Math.min(listWidth, panelWidth - 176), ready, this::switchCatalog);
+        }
         button("refresh", label("refresh"), null, right - 150, footerY, 74, ready, this::refresh);
         button("close", Text.translatable("gui.done"), null, right - 70, footerY, 70, true, this::close);
         var focused = buttons.get(focusKey);
@@ -209,30 +288,156 @@ final class BoryaSkillsScreen extends Screen {
         }
     }
 
+    private void addLifeFilter(boolean ready) {
+        var widget = CyclingButtonWidget.<LifeFilter>builder(filter ->
+                label("filter." + filter.name().toLowerCase(Locale.ROOT)))
+                .values(LifeFilter.values())
+                .initially(appliedSearch.filter())
+                .omitKeyText()
+                .tooltip(filter -> Tooltip.of(label(filter == LifeFilter.NEEDS_HELP
+                        ? "filter.needs_help_hint" : "filter_hint")))
+                .build(left + 10, top + SEARCH_Y, listWidth, 19, label("filter"),
+                        (button, filter) -> search(filter, appliedSearch.scope()));
+        widget.active = ready;
+        buttons.put("life_filter", addDrawableChild(widget));
+    }
+
+    private void addCatalogScope(boolean ready) {
+        var widget = CyclingButtonWidget.<CatalogScope>builder(scope ->
+                label(scope == CatalogScope.ALL ? "catalog_all" : "catalog_unowned"))
+                .values(CatalogScope.values())
+                .initially(appliedSearch.scope())
+                .omitKeyText()
+                .tooltip(scope -> Tooltip.of(label("catalog_scope_hint")))
+                .build(left + 10, top + 52, listWidth, 19, label("catalog_scope"),
+                        (button, scope) -> search(appliedSearch.filter(), scope));
+        widget.active = ready;
+        buttons.put("catalog_scope", addDrawableChild(widget));
+    }
+
+    private void addDimensionFilter(boolean ready) {
+        var widget = CyclingButtonWidget.<DimensionScope>builder(dimension ->
+                label("dimension." + dimension.name().toLowerCase(Locale.ROOT)))
+                .values(DimensionScope.values())
+                .initially(appliedSearch.dimension())
+                .omitKeyText()
+                .tooltip(dimension -> Tooltip.of(label("dimension.filter_hint")))
+                .build(left + 10, top + 52, listWidth, 19, label("dimension.filter"), (button, dimension) -> {
+                    var search = new SearchCriteria(searchText(), appliedSearch.filter(), CatalogScope.ALL,
+                            appliedSearch.order(), false, dimension);
+                    request(0, Action.VIEW, null, null, search);
+                });
+        widget.active = ready;
+        buttons.put("dimension_filter", addDrawableChild(widget));
+    }
+
+    private void search(LifeFilter filter, CatalogScope scope) {
+        search(filter, scope, appliedSearch.order());
+    }
+
+    private void search(LifeFilter filter, CatalogScope scope, NameOrder order) {
+        request(0, Action.VIEW, null, null,
+                new SearchCriteria(searchText(), filter, scope, order, appliedSearch.favoritesOnly(),
+                        appliedSearch.dimension()));
+    }
+
+    private void addCatalogOrder(boolean ready) {
+        var widget = CyclingButtonWidget.<NameOrder>builder(order ->
+                label(order == NameOrder.ASCENDING ? "catalog_sort_ascending" : "catalog_sort_descending"))
+                .values(NameOrder.values())
+                .initially(appliedSearch.order())
+                .omitKeyText()
+                .tooltip(order -> Tooltip.of(label("catalog_sort_hint")))
+                .build(detailsX, top + 52, (detailsWidth - 6) / 2, 19, label("catalog_sort"),
+                        (button, order) -> search(appliedSearch.filter(), appliedSearch.scope(), order));
+        widget.active = ready;
+        buttons.put("catalog_sort", addDrawableChild(widget));
+    }
+
+    private void addFavoriteControls(boolean ready) {
+        int split = (detailsWidth - 6) / 2;
+        var filterLabel = label(appliedSearch.favoritesOnly() ? "favorites.enabled" : "favorites.filter");
+        button("favorites_filter", filterLabel, label("favorites.filter_hint"), detailsX + split + 6, top + 52,
+                detailsWidth - split - 6, ready, this::switchFavorites);
+        var inspected = inspectedCard();
+        if (inspected != null && ClientPlayNetworking.canSend(FavoriteRequest.ID)) {
+            var action = label(visibleFavorites.contains(inspected.id()) ? "favorites.remove" : "favorites.add");
+            button("favorite", action, null, detailsX, top + 113, detailsWidth, ready,
+                    () -> changeFavorite(inspected.id()));
+        }
+    }
+
+    private void switchFavorites() {
+        var search = new SearchCriteria(searchText(), appliedSearch.filter(), appliedSearch.scope(),
+                appliedSearch.order(), !appliedSearch.favoritesOnly(), appliedSearch.dimension());
+        request(0, Action.VIEW, null, null, search);
+    }
+
+    private void changeFavorite(UUID id) {
+        if (pending != null) {
+            return;
+        }
+        var ticket = UUID.randomUUID();
+        var request = new FavoriteRequest(catalogRequest(ticket, page(), appliedSearch), id,
+                !visibleFavorites.contains(id));
+        send(ticket, request, appliedSearch);
+    }
+
     private void refresh() {
-        String query = searchField == null ? "" : searchField.getText().strip();
-        request(query.equals(viewQuery) ? page() : 0, Action.VIEW, null, null, query);
+        var search = new SearchCriteria(searchText(), appliedSearch.filter(), appliedSearch.scope(),
+                appliedSearch.order(), appliedSearch.favoritesOnly(), appliedSearch.dimension());
+        request(search.equals(appliedSearch) ? page() : 0, Action.VIEW, null, null, search);
+    }
+
+    private String searchText() {
+        return searchField == null ? "" : searchField.getText().strip();
+    }
+
+    private void switchCatalog() {
+        if (pending != null) {
+            return;
+        }
+        publicCatalog = !publicCatalog;
+        appliedSearch = new SearchCriteria(appliedSearch.query(), appliedSearch.filter(), CatalogScope.ALL,
+                appliedSearch.order(), false, appliedSearch.dimension());
+        visibleFavorites = Set.of();
+        view = null;
+        inspectedId = null;
+        skillPage = 0;
+        refresh();
     }
 
     private void addCards(boolean ready) {
         int x = left + 10;
-        int y = top + 53;
-        UUID selected = selectedId();
+        int y = cardListTop();
+        UUID selected = publicCatalog ? inspectedId : selectedId();
         for (Card card : view.cards()) {
             String uuid = card.id().toString();
             String suffix = " · " + uuid.substring(uuid.length() - 8);
             String mark = card.id().equals(selected) ? "» " : "";
+            if (visibleFavorites.contains(card.id())) {
+                mark += "★ ";
+            }
             String name = trim(card.name(), listWidth - 8 - textRenderer.getWidth(mark + suffix));
             button(uuid, Text.literal(mark + name + suffix), Text.literal(card.name() + "\n" + uuid),
-                    x, y, listWidth, ready, () -> request(page(), Action.SELECT, card.id(), null));
+                    x, y, listWidth, ready, () -> selectCard(card.id()));
             y += 22;
         }
-        int navY = top + COMPANION_NAV_Y;
+        int navY = companionNavY();
         int current = page();
         button("companion_previous", Text.literal("‹"), label("previous"), x, navY, 20, ready && current > 0,
                 () -> request(current - 1, Action.VIEW, null, null));
         button("companion_next", Text.literal("›"), label("next"), x + listWidth - 20, navY, 20,
                 ready && view.hasNext(), () -> request(current + 1, Action.VIEW, null, null));
+    }
+
+    private void selectCard(UUID id) {
+        if (publicCatalog) {
+            inspectedId = id;
+            needsLayout = true;
+        } else {
+            request(page(), Action.SELECT, id, null);
+        }
     }
 
     private void addSkills(Details details, boolean ready) {
@@ -263,6 +468,40 @@ final class BoryaSkillsScreen extends Screen {
         }
     }
 
+    private void addSelectedControls(Details details, boolean ready) {
+        if (quickActionsSupported) {
+            button("quick_mode", label(showActions ? "quick.skills" : "quick.actions"), null,
+                    detailsX + detailsWidth - ACTIONS_BUTTON_WIDTH, top + 52, ACTIONS_BUTTON_WIDTH,
+                    ready, () -> {
+                        showActions = !showActions;
+                        needsLayout = true;
+                    });
+        }
+        if (!showActions) {
+            addSkills(details, ready);
+            return;
+        }
+        var target = details.card().id();
+        boolean alive = details.status() == CompanionLives.Status.ALIVE;
+        int halfWidth = (detailsWidth - 6) / 2;
+        button("quick_recall", label("quick.recall"), alive ? null : label("result.recall_unavailable"),
+                detailsX, top + 121, detailsWidth, ready && alive, () -> requestQuickAction(target, QuickAction.RECALL));
+        button("quick_stop", label("quick.stop"), null, detailsX, top + 143, halfWidth, ready,
+                () -> requestQuickAction(target, QuickAction.STOP));
+        button("quick_resume", label("quick.resume"), null, detailsX + halfWidth + 6, top + 143,
+                detailsWidth - halfWidth - 6, ready, () -> requestQuickAction(target, QuickAction.RESUME));
+    }
+
+    private void requestQuickAction(UUID target, QuickAction action) {
+        if (pending != null || publicCatalog || !target.equals(selectedId())) {
+            return;
+        }
+        var ticket = UUID.randomUUID();
+        var view = new Request(ticket, page(), Action.VIEW, Optional.empty(), Optional.empty());
+        var request = new QuickActionRequest(filteredCatalogRequest(view, appliedSearch), target, action);
+        send(ticket, request, appliedSearch);
+    }
+
     private void changeSkillPage(int page) {
         skillPage = page;
         needsLayout = true;
@@ -287,23 +526,29 @@ final class BoryaSkillsScreen extends Screen {
         context.fill(left, top, right, top + 2, 0xFF927250);
         context.fill(left + 10, top + 23, right - 10, top + 24, 0xFF57473A);
         context.fill(detailsX - 6, top + 52, detailsX - 5, top + 184, 0xFF57473A);
-        draw(context, title, left + 10, top + 9, panelWidth - 20, HEADING);
-        draw(context, label("mine"), left + 10, top + 34, listWidth, HEADING);
+        draw(context, publicCatalog ? label("catalog_title") : title, left + 10, top + 9, panelWidth - 20, HEADING);
+        if (!publicCatalog && !lifeFilterSupported) {
+            draw(context, label("mine"), left + 10, top + 34, listWidth, HEADING);
+        }
 
         if (view != null) {
             Text pageNumber = Text.literal(Integer.toString(page() + 1));
             context.drawCenteredTextWithShadow(textRenderer, pageNumber, left + 10 + listWidth / 2,
-                    top + COMPANION_NAV_Y + 5, MUTED);
+                    companionNavY() + 5, MUTED);
             if (view.cards().isEmpty()) {
-                String emptyKey = page() > 0 ? "empty_page" : viewQuery.isEmpty() ? "empty" : "no_matches";
-                context.drawTextWrapped(textRenderer, label(emptyKey), left + 10, top + 55, listWidth, MUTED);
+                String emptyKey = page() > 0 ? "empty_page" : appliedSearch.isFiltered(publicCatalog) ? "no_matches"
+                        : publicCatalog ? "catalog_empty" : "empty";
+                context.drawTextWrapped(textRenderer, label(emptyKey), left + 10, cardListTop() + 2, listWidth, MUTED);
             }
         }
+        var inspected = inspectedCard();
         var details = selected();
-        if (details != null) {
+        if (inspected != null) {
+            renderCard(context, inspected);
+        } else if (details != null) {
             renderDetails(context, details);
         } else if (view != null && !view.cards().isEmpty()) {
-            draw(context, label("choose"), detailsX, top + 54, detailsWidth, MUTED);
+            draw(context, label("choose"), detailsX, cardPreviewTop(), detailsWidth, MUTED);
         }
         if (status != null) {
             draw(context, status, left + 10, top + 191, panelWidth - 20, HEADING);
@@ -311,34 +556,41 @@ final class BoryaSkillsScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
     }
 
-    private void renderDetails(DrawContext context, Details details) {
-        var card = details.card();
+    private int cardListTop() {
+        return top + (publicCatalog || lifeFilterSupported ? 76 : 53);
+    }
+
+    private int companionNavY() {
+        return top + (publicCatalog || lifeFilterSupported ? 165 : COMPANION_NAV_Y);
+    }
+
+    private int cardPreviewTop() {
+        return top + (publicCatalog ? 78 : 54);
+    }
+
+    private void renderCard(DrawContext context, Card card) {
         var displayName = card.symbol().isEmpty() ? card.name() : card.symbol() + " " + card.name();
-        draw(context, Text.literal(displayName), detailsX, top + 54, detailsWidth, HEADING);
+        int cardY = cardPreviewTop();
+        int nameWidth = !publicCatalog && quickActionsSupported ? detailsWidth - ACTIONS_BUTTON_WIDTH - 6 : detailsWidth;
+        draw(context, Text.literal(displayName), detailsX, cardY, nameWidth, HEADING);
         String uuid = card.id().toString();
         if (textRenderer.getWidth(uuid) <= detailsWidth) {
-            draw(context, Text.literal(uuid), detailsX, top + 67, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid), detailsX, cardY + 13, detailsWidth, MUTED);
         } else {
-            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, top + 65, detailsWidth, MUTED);
-            draw(context, Text.literal(uuid.substring(19)), detailsX, top + 75, detailsWidth, MUTED);
-        }
-        var lives = details.lives() < 0 ? Text.literal("∞") : Text.literal(Integer.toString(details.lives()));
-        draw(context, label("points_and_lives", details.points(), lives), detailsX, top + 90, detailsWidth, BODY);
-        draw(context, lifeStatus(details.status()), detailsX, top + 103, detailsWidth, MUTED);
-        if (lastSkillPage(details) > 0) {
-            context.drawCenteredTextWithShadow(textRenderer, Text.literal(Integer.toString(skillPage + 1)),
-                    detailsX + detailsWidth / 2, top + SKILL_NAV_Y + 5, MUTED);
+            draw(context, Text.literal(uuid.substring(0, 19)), detailsX, cardY + 11, detailsWidth, MUTED);
+            draw(context, Text.literal(uuid.substring(19)), detailsX, cardY + 21, detailsWidth, MUTED);
         }
     }
 
-    private static Text lifeStatus(CompanionLives.Status status) {
-        return Text.translatable("command.boryansk.life_" + switch (status) {
-            case ALIVE -> "alive";
-            case REVIVING -> "pending";
-            case WAITING_FOR_ITEM -> "waiting_item";
-            case WAITING_FOR_ADMIN -> "waiting_admin";
-            case ARCHIVED -> "archived";
-        });
+    private void renderDetails(DrawContext context, Details details) {
+        renderCard(context, details.card());
+        var lives = details.lives() < 0 ? Text.literal("∞") : Text.literal(Integer.toString(details.lives()));
+        draw(context, label("points_and_lives", details.points(), lives), detailsX, top + 90, detailsWidth, BODY);
+        draw(context, BoryaClient.lifeStatus(details.status()), detailsX, top + 103, detailsWidth, MUTED);
+        if (!showActions && lastSkillPage(details) > 0) {
+            context.drawCenteredTextWithShadow(textRenderer, Text.literal(Integer.toString(skillPage + 1)),
+                    detailsX + detailsWidth / 2, top + SKILL_NAV_Y + 5, MUTED);
+        }
     }
 
     private void draw(DrawContext context, Text text, int x, int y, int available, int color) {
@@ -357,7 +609,19 @@ final class BoryaSkillsScreen extends Screen {
     }
 
     private Details selected() {
-        return view == null ? null : view.selected().orElse(null);
+        return publicCatalog || view == null ? null : view.selected().orElse(null);
+    }
+
+    private Card inspectedCard() {
+        if (!publicCatalog || view == null || inspectedId == null) {
+            return null;
+        }
+        for (Card card : view.cards()) {
+            if (card.id().equals(inspectedId)) {
+                return card;
+            }
+        }
+        return null;
     }
 
     private UUID selectedId() {
@@ -371,5 +635,13 @@ final class BoryaSkillsScreen extends Screen {
 
     private static Text label(String key, Object... args) {
         return Text.translatable("screen.boryansk.skills." + key, args);
+    }
+
+    private record SearchCriteria(String query, LifeFilter filter, CatalogScope scope, NameOrder order,
+            boolean favoritesOnly, DimensionScope dimension) {
+        boolean isFiltered(boolean publicCatalog) {
+            return !query.isEmpty() || filter != LifeFilter.ALL
+                    || (publicCatalog ? scope != CatalogScope.ALL || favoritesOnly : dimension != DimensionScope.ALL);
+        }
     }
 }

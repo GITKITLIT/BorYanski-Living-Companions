@@ -1,15 +1,30 @@
 package dev.borya.fabric;
 
+import dev.borya.companion.Companion;
+import java.util.UUID;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 
 final class BoryaEmergencyStop {
     private static final String MANAGED_NO_AI = "boryansk.stop_no_ai";
 
     private BoryaEmergencyStop() {}
+
+    static boolean setStopped(MinecraftServer server, BoryaWorldState state, UUID actor, Companion companion,
+            boolean stopped) {
+        if (!state.registry().setEmergencyStop(actor, companion.id(), stopped)) {
+            return false;
+        }
+        if (companion.routine().stopped() != stopped) {
+            state.markDirty();
+        }
+        companion.entity().ifPresent(binding -> apply(BoryaFabric.loadedBorya(server, binding), stopped));
+        return true;
+    }
 
     static void apply(Entity entity, boolean stopped) {
         if (entity == null) {

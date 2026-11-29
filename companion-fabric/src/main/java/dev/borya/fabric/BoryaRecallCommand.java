@@ -10,6 +10,7 @@ import static net.minecraft.server.command.CommandManager.literal;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.borya.companion.Companion;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.command.argument.UuidArgumentType;
@@ -28,53 +29,67 @@ import net.minecraft.world.TeleportTarget;
 final class BoryaRecallCommand {
     private static final int SEARCH_RADIUS = 2;
     private static final int ATTEMPT_INTERVAL = 20;
-    private final Map<ServerPlayNetworkHandler, Integer> lastAttempt = new WeakHashMap<>();
+    private static final Map<ServerPlayNetworkHandler, Integer> LAST_ATTEMPT = new WeakHashMap<>();
 
-    LiteralArgumentBuilder<ServerCommandSource> command() {
+    enum Outcome { RECALLED, PLAYER_UNAVAILABLE, UNAVAILABLE, ATTACHED, THROTTLED, NO_SITE, FAILED }
+
+    private BoryaRecallCommand() {}
+
+    static LiteralArgumentBuilder<ServerCommandSource> command() {
         return literal("recall").then(argument("companion", UuidArgumentType.uuid())
-                .suggests(BoryaCommands::suggestOwned).executes(this::recall));
+                .suggests(BoryaCommands::suggestOwned).executes(BoryaRecallCommand::recall));
     }
 
-    private int recall(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
+    private static int recall(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
         var source = context.getSource();
         var player = source.getPlayerOrThrow();
-        var server = source.getServer();
         var state = state(source);
         var companion = owned(state, player.getUuid(), UuidArgumentType.getUuid(context, "companion"));
+        return switch (recall(state, player, companion)) {
+            case RECALLED -> tell(source, "recalled", "Recalled %1$s · %2$s.", companion.name(), companion.id().toString());
+            case PLAYER_UNAVAILABLE -> fail(source, "recall_player_unavailable",
+                    "You must be alive and outside spectator mode to recall Borya.");
+            case UNAVAILABLE -> fail(source, "recall_unavailable", "Borya must be alive and loaded before you can recall them.");
+            case ATTACHED -> fail(source, "recall_attached", "Dismount and remove any riders or leash before recalling Borya.");
+            case THROTTLED -> fail(source, "recall_throttled", "Wait a moment before recalling a companion again.");
+            case NO_SITE -> fail(source, "recall_no_site", "There is no safe loaded spot near you for Borya.");
+            case FAILED -> fail(source, "recall_failed", "The server could not move this companion.");
+        };
+    }
+
+    static Outcome recall(BoryaWorldState state, ServerPlayerEntity player, Companion companion) {
         if (!player.isAlive() || player.isSpectator()) {
-            return fail(source, "recall_player_unavailable", "You must be alive and outside spectator mode to recall Borya.");
+            return Outcome.PLAYER_UNAVAILABLE;
         }
+        var world = player.getServerWorld();
+        var server = world.getServer();
         var binding = companion.entity().orElse(null);
         var entity = binding == null ? null : BoryaFabric.loadedBorya(server, binding);
         if (entity == null) {
-            return fail(source, "recall_unavailable", "Borya must be alive and loaded before you can recall them.");
+            return Outcome.UNAVAILABLE;
         }
         if (entity.hasVehicle() || entity.hasPassengers() || (entity instanceof Leashable leash && leash.getLeashData() != null)) {
-            return fail(source, "recall_attached", "Dismount and remove any riders or leash before recalling Borya.");
+            return Outcome.ATTACHED;
         }
-        var world = player.getServerWorld();
         if (entity.getWorld() != world && world.getEntity(entity.getUuid()) != null) {
-            return fail(source, "recall_failed", "The server could not move this companion.");
+            return Outcome.FAILED;
         }
-        int tick = server.getTicks();
-        var previous = lastAttempt.get(player.networkHandler);
-        if (previous != null && Integer.compareUnsigned(tick - previous, ATTEMPT_INTERVAL) < 0) {
-            return fail(source, "recall_throttled", "Wait a moment before recalling a companion again.");
+        if (!startAttempt(player.networkHandler, server.getTicks())) {
+            return Outcome.THROTTLED;
         }
-        lastAttempt.put(player.networkHandler, tick);
         var arrival = findArrival(player, entity);
         if (arrival == null) {
-            return fail(source, "recall_no_site", "There is no safe loaded spot near you for Borya.");
+            return Outcome.NO_SITE;
         }
         var moved = entity.teleportTo(new TeleportTarget(world, arrival, Vec3d.ZERO, entity.getYaw(), entity.getPitch(),
                 TeleportTarget.NO_OP));
         if (moved == null || moved.getWorld() != world || !moved.getUuid().equals(binding.entityId())) {
-            return fail(source, "recall_failed", "The server could not move this companion.");
+            return Outcome.FAILED;
         }
         var updated = BoryaFabric.binding(moved, world);
         if (!binding.equals(updated)) {
             if (!state.registry().bindEntity(companion.id(), updated)) {
-                return fail(source, "recall_failed", "The server could not move this companion.");
+                return Outcome.FAILED;
             }
             state.markDirty();
         }
@@ -82,7 +97,16 @@ final class BoryaRecallCommand {
         if (moved instanceof MobEntity mob) {
             mob.getNavigation().stop();
         }
-        return tell(source, "recalled", "Recalled %1$s · %2$s.", companion.name(), companion.id().toString());
+        return Outcome.RECALLED;
+    }
+
+    private static synchronized boolean startAttempt(ServerPlayNetworkHandler connection, int tick) {
+        var previous = LAST_ATTEMPT.get(connection);
+        if (previous != null && Integer.compareUnsigned(tick - previous, ATTEMPT_INTERVAL) < 0) {
+            return false;
+        }
+        LAST_ATTEMPT.put(connection, tick);
+        return true;
     }
 
     private static Vec3d findArrival(ServerPlayerEntity player, Entity entity) {

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
+import dev.borya.companion.CompanionRegistry.FavoriteResult;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
@@ -38,6 +39,37 @@ final class CompanionSnapshotCodecTest {
         assertEquals(3, restored.find(first.id()).orElseThrow().skills().availablePoints());
         assertTrue(restored.find(second.id()).orElseThrow().skills().ownerId().isEmpty());
         assertFalse(restored.importLegacySkills(second.id(), 4, Set.of("old_skill")));
+    }
+
+    @Test
+    void favoritesSurviveReloadAndRevivalAndOldSnapshotsStartEmpty() {
+        var registry = new CompanionRegistry(COSTS, LIVES, 16);
+        UUID owner = UUID.randomUUID();
+        UUID visitor = UUID.randomUUID();
+        var body = new Companion.Entity(UUID.randomUUID(), "minecraft:overworld");
+        var first = registry.createBound(UUID.randomUUID(), owner, Optional.of(owner), "Боря", body);
+        var second = registry.create(UUID.randomUUID(), owner, Optional.empty(), "Боря");
+        assertEquals(FavoriteResult.UPDATED, registry.setFavorite(visitor, first.id(), true));
+        assertEquals(FavoriteResult.UPDATED, registry.setFavorite(owner, second.id(), true));
+        assertTrue(registry.rename(owner, first.id(), "Искра"));
+        assertTrue(registry.releaseOwnership(owner, first.id(), registry.find(first.id()).orElseThrow().skills()));
+        assertTrue(registry.recordDeath(first.id(), new CompanionLives.Death(body.entityId(), "test:fall", 10)));
+        var replacement = new Companion.Entity(UUID.randomUUID(), "minecraft:the_nether");
+        assertTrue(registry.recordRevival(first.id(), replacement, CompanionLives.Trigger.AUTOMATIC, 210));
+
+        byte[] bytes = CompanionSnapshotCodec.encode(registry.snapshot());
+        var restored = CompanionRegistry.restore(COSTS, LIVES, 16, CompanionSnapshotCodec.decode(bytes));
+        assertEquals(Set.of(first.id()), restored.favorites(visitor));
+        assertEquals(Set.of(second.id()), restored.favorites(owner));
+        assertTrue(restored.removeCompanion(first.id(), restored.find(first.id()).orElseThrow().skills()));
+        assertTrue(restored.favorites(visitor).isEmpty());
+        assertEquals(Set.of(second.id()), restored.favorites(owner));
+
+        var old = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+        old.remove("favorites");
+        var oldSnapshot = CompanionSnapshotCodec.decode(old.toString().getBytes(StandardCharsets.UTF_8));
+        assertTrue(oldSnapshot.favorites().isEmpty());
+        assertEquals(2, oldSnapshot.companions().size());
     }
 
     @Test

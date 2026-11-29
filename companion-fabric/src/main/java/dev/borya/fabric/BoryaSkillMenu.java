@@ -2,80 +2,249 @@ package dev.borya.fabric;
 
 import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionCard;
+import dev.borya.companion.CompanionCard.DimensionFilter;
+import dev.borya.companion.CompanionCard.LifeFilter;
+import dev.borya.companion.CompanionCard.NameOrder;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.fabric.network.CompanionMenuPackets;
 import dev.borya.fabric.network.CompanionMenuPackets.Action;
 import dev.borya.fabric.network.CompanionMenuPackets.Card;
 import dev.borya.fabric.network.CompanionMenuPackets.CatalogRequest;
 import dev.borya.fabric.network.CompanionMenuPackets.Details;
+import dev.borya.fabric.network.CompanionMenuPackets.DimensionScope;
+import dev.borya.fabric.network.CompanionMenuPackets.FavoriteRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.FilteredCatalogRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogReply;
+import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogRequest;
+import dev.borya.fabric.network.CompanionMenuPackets.QuickActionRequest;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionMenuPackets.Result;
 import dev.borya.fabric.network.CompanionMenuPackets.Skill;
 import dev.borya.fabric.network.CompanionMenuPackets.View;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayNetworkHandler;
+import net.minecraft.server.network.ServerPlayerEntity;
 
 final class BoryaSkillMenu {
     private static final int REQUEST_INTERVAL_TICKS = 4;
+    private static final int PAGE_SIZE = CompanionMenuPackets.PAGE_SIZE;
+    private static final Predicate<Companion.Entity> NO_HEALTH_READING = binding -> false;
 
     private BoryaSkillMenu() {}
 
     static void register() {
         PayloadTypeRegistry.playC2S().register(Request.ID, Request.CODEC);
         PayloadTypeRegistry.playC2S().register(CatalogRequest.ID, CatalogRequest.CODEC);
+        PayloadTypeRegistry.playC2S().register(FilteredCatalogRequest.ID, FilteredCatalogRequest.CODEC);
+        PayloadTypeRegistry.playC2S().register(QuickActionRequest.ID, QuickActionRequest.CODEC);
+        PayloadTypeRegistry.playC2S().register(PublicCatalogRequest.ID, PublicCatalogRequest.CODEC);
+        PayloadTypeRegistry.playC2S().register(FavoriteRequest.ID, FavoriteRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(Reply.ID, Reply.CODEC);
+        PayloadTypeRegistry.playS2C().register(PublicCatalogReply.ID, PublicCatalogReply.CODEC);
 
         var lastRequest = new HashMap<ServerPlayNetworkHandler, Integer>();
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> lastRequest.remove(handler));
         ServerPlayNetworking.registerGlobalReceiver(Request.ID,
-                (request, context) -> receive(request, "", context, lastRequest));
+                (request, context) -> receive(request, "", LifeFilter.ALL, DimensionScope.ALL, context, lastRequest));
         ServerPlayNetworking.registerGlobalReceiver(CatalogRequest.ID,
-                (catalog, context) -> receive(catalog.request(), catalog.query(), context, lastRequest));
+                (catalog, context) -> receive(catalog.request(), catalog.query(), LifeFilter.ALL,
+                        DimensionScope.ALL, context, lastRequest));
+        ServerPlayNetworking.registerGlobalReceiver(FilteredCatalogRequest.ID, (request, context) -> {
+            var catalog = request.catalog();
+            receive(catalog.request(), catalog.query(), request.filter(), request.dimension(), context, lastRequest);
+        });
+        ServerPlayNetworking.registerGlobalReceiver(QuickActionRequest.ID,
+                (quick, context) -> receive(quick.view().catalog().request().ticket(), context, lastRequest, false,
+                        (state, actor) -> quickAction(state, context.player(), quick)));
+        ServerPlayNetworking.registerGlobalReceiver(PublicCatalogRequest.ID,
+                (request, context) -> receive(request.ticket(), context, lastRequest, true,
+                        (state, actor) -> publicCatalog(state.registry(), actor, request, lowHealth(context.server()))));
+        ServerPlayNetworking.registerGlobalReceiver(FavoriteRequest.ID,
+                (request, context) -> receive(request.catalog().ticket(), context, lastRequest, true,
+                        (state, actor) -> changeFavorite(state.registry(), actor, request, lowHealth(context.server()))));
     }
 
-    private static void receive(Request request, String query, ServerPlayNetworking.Context context,
-            Map<ServerPlayNetworkHandler, Integer> lastRequest) {
+    private static void receive(Request request, String query, LifeFilter filter, DimensionScope scope,
+            ServerPlayNetworking.Context context, Map<ServerPlayNetworkHandler, Integer> lastRequest) {
+        receive(request.ticket(), context, lastRequest, false,
+                (state, actor) -> apply(state.registry(), BoryaWorldState.SKILL_COSTS, actor, request, query, filter,
+                        dimensionFilter(context.player(), scope), lowHealth(context.server())));
+    }
+
+    private static Optional<DimensionFilter> dimensionFilter(ServerPlayerEntity player, DimensionScope scope) {
+        if (scope == DimensionScope.ALL) {
+            return Optional.empty();
+        }
+        String world = player.getServerWorld().getRegistryKey().getValue().toString();
+        return Optional.of(new DimensionFilter(world, scope == DimensionScope.CURRENT));
+    }
+
+    private static void receive(UUID ticket, ServerPlayNetworking.Context context,
+            Map<ServerPlayNetworkHandler, Integer> lastRequest, boolean publicCatalog,
+            BiFunction<BoryaWorldState, UUID, Reply> action) {
         var player = context.player();
-        if (!ServerPlayNetworking.canSend(player, Reply.ID)) {
+        if (!ServerPlayNetworking.canSend(player, publicCatalog ? PublicCatalogReply.ID : Reply.ID)) {
             return;
         }
         int tick = context.server().getTicks();
         Integer previous = lastRequest.get(player.networkHandler);
         if (previous != null && Integer.compareUnsigned(tick - previous, REQUEST_INTERVAL_TICKS) < 0) {
-            ServerPlayNetworking.send(player, new Reply(request.ticket(), Result.THROTTLED, Optional.empty()));
+            ServerPlayNetworking.send(player, errorReply(ticket, Result.THROTTLED, publicCatalog));
             return;
         }
         lastRequest.put(player.networkHandler, tick);
         var state = BoryaWorldState.get(context.server()).orElse(null);
         if (state == null) {
-            ServerPlayNetworking.send(player, new Reply(request.ticket(), Result.WORLD_UNAVAILABLE, Optional.empty()));
+            ServerPlayNetworking.send(player, errorReply(ticket, Result.WORLD_UNAVAILABLE, publicCatalog));
             return;
         }
-        var reply = apply(state.registry(), BoryaWorldState.SKILL_COSTS, player.getUuid(), request, query);
-        if (reply.result() == Result.PURCHASED || reply.result() == Result.SELECTED) {
+        var registry = state.registry();
+        var actor = player.getUuid();
+        var reply = action.apply(state, actor);
+        if (reply.result() == Result.PURCHASED || reply.result() == Result.SELECTED
+                || reply.result() == Result.FAVORITE_UPDATED) {
             state.markDirty();
         }
-        ServerPlayNetworking.send(player, reply);
+        ServerPlayNetworking.send(player, publicCatalog ? catalogReply(registry, actor, reply) : reply);
     }
 
-    static Reply apply(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Request request, String query) {
+    private static Reply quickAction(BoryaWorldState state, ServerPlayerEntity player, QuickActionRequest request) {
+        var actor = player.getUuid();
+        var companion = quickTarget(state.registry(), actor, request.target()).orElse(null);
+        Result result = companion == null ? Result.QUICK_SELECTION_CHANGED : performQuickAction(state, player, request,
+                companion);
+        var view = request.view();
+        var catalog = view.catalog();
+        var updated = apply(state.registry(), BoryaWorldState.SKILL_COSTS, actor, catalog.request(), catalog.query(),
+                view.filter(), dimensionFilter(player, view.dimension()), lowHealth(player.getServerWorld().getServer()));
+        return new Reply(updated.ticket(), result, updated.view());
+    }
+
+    static Optional<Companion> quickTarget(CompanionRegistry registry, UUID actor, UUID target) {
+        return registry.selected(actor).filter(card -> card.companionId().equals(target))
+                .flatMap(card -> owned(registry, actor, target));
+    }
+
+    private static Result performQuickAction(BoryaWorldState state, ServerPlayerEntity player,
+            QuickActionRequest request, Companion companion) {
+        return switch (request.action()) {
+            case RECALL -> switch (BoryaRecallCommand.recall(state, player, companion)) {
+                case RECALLED -> Result.RECALLED;
+                case PLAYER_UNAVAILABLE -> Result.RECALL_PLAYER_UNAVAILABLE;
+                case UNAVAILABLE -> Result.RECALL_UNAVAILABLE;
+                case ATTACHED -> Result.RECALL_ATTACHED;
+                case THROTTLED -> Result.RECALL_THROTTLED;
+                case NO_SITE -> Result.RECALL_NO_SITE;
+                case FAILED -> Result.RECALL_FAILED;
+            };
+            case STOP, RESUME -> {
+                boolean stopped = request.action() == CompanionMenuPackets.QuickAction.STOP;
+                if (!BoryaEmergencyStop.setStopped(player.getServerWorld().getServer(), state, player.getUuid(),
+                        companion, stopped)) {
+                    yield Result.NO_ACCESS;
+                }
+                yield stopped ? Result.STOPPED : Result.STOP_CLEARED;
+            }
+        };
+    }
+
+    private static CustomPayload errorReply(UUID ticket, Result result, boolean publicCatalog) {
+        var reply = new Reply(ticket, result, Optional.empty());
+        return publicCatalog ? new PublicCatalogReply(reply, Set.of()) : reply;
+    }
+
+    static PublicCatalogReply catalogReply(CompanionRegistry registry, UUID actor, Reply reply) {
+        var favorites = registry.favorites(actor);
+        var visible = reply.view().stream().flatMap(view -> view.cards().stream())
+                .map(Card::id).filter(favorites::contains).collect(Collectors.toUnmodifiableSet());
+        return new PublicCatalogReply(reply, visible);
+    }
+
+    static Reply apply(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Request request, String query,
+            LifeFilter filter) {
+        return apply(registry, costs, actor, request, query, filter, Optional.empty());
+    }
+
+    static Reply apply(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Request request, String query,
+            LifeFilter filter, Optional<DimensionFilter> dimension) {
+        return apply(registry, costs, actor, request, query, filter, dimension, NO_HEALTH_READING);
+    }
+
+    static Reply apply(CompanionRegistry registry, Map<String, Integer> costs, UUID actor, Request request, String query,
+            LifeFilter filter, Optional<DimensionFilter> dimension, Predicate<Companion.Entity> lowHealth) {
         Result result = perform(registry, actor, request);
-        int page = request.page();
-        int pageSize = CompanionMenuPackets.PAGE_SIZE;
-        var candidates = registry.list(actor, CompanionCard.Filter.MINE, query, page * pageSize, pageSize + 1);
-        var visible = candidates.stream().limit(pageSize).map(BoryaSkillMenu::card).toList();
         var selected = registry.selected(actor)
                 .flatMap(value -> owned(registry, actor, value.companionId()))
                 .map(companion -> details(companion, costs));
-        boolean hasNext = page < CompanionMenuPackets.MAX_PAGE && candidates.size() > pageSize;
-        return new Reply(request.ticket(), result, Optional.of(new View(page, hasNext, visible, selected)));
+        int page = request.page();
+        var criteria = new CompanionCard.Query(CompanionCard.Filter.MINE, filter, query, NameOrder.ASCENDING,
+                false, dimension, lowHealth);
+        var candidates = registry.list(actor, criteria, page * PAGE_SIZE, PAGE_SIZE + 1);
+        var view = page(page, CompanionMenuPackets.MAX_PAGE, candidates, selected);
+        return new Reply(request.ticket(), result, Optional.of(view));
+    }
+
+    static Reply publicCatalog(CompanionRegistry registry, UUID actor, PublicCatalogRequest request) {
+        return publicCatalog(registry, actor, request, NO_HEALTH_READING);
+    }
+
+    static Reply publicCatalog(CompanionRegistry registry, UUID actor, PublicCatalogRequest request,
+            Predicate<Companion.Entity> lowHealth) {
+        var scope = switch (request.scope()) {
+            case ALL -> CompanionCard.Filter.ALL;
+            case UNOWNED -> CompanionCard.Filter.UNOWNED;
+        };
+        int page = request.page();
+        var criteria = new CompanionCard.Query(scope, request.filter(), request.query(), request.order(),
+                request.favoritesOnly(), Optional.empty(), lowHealth);
+        var candidates = registry.list(actor, criteria, page * PAGE_SIZE, PAGE_SIZE + 1);
+        var view = page(page, CompanionMenuPackets.MAX_PUBLIC_PAGE, candidates, Optional.empty());
+        return new Reply(request.ticket(), Result.VIEWED, Optional.of(view));
+    }
+
+    static Reply changeFavorite(CompanionRegistry registry, UUID actor, FavoriteRequest request) {
+        return changeFavorite(registry, actor, request, NO_HEALTH_READING);
+    }
+
+    private static Reply changeFavorite(CompanionRegistry registry, UUID actor, FavoriteRequest request,
+            Predicate<Companion.Entity> lowHealth) {
+        var result = switch (registry.setFavorite(actor, request.target(), request.marked())) {
+            case UPDATED -> Result.FAVORITE_UPDATED;
+            case UNCHANGED -> Result.VIEWED;
+            case MISSING -> Result.FAVORITE_MISSING;
+            case LIMIT -> Result.FAVORITE_LIMIT;
+        };
+        var catalog = publicCatalog(registry, actor, request.catalog(), lowHealth);
+        return new Reply(catalog.ticket(), result, catalog.view());
+    }
+
+    private static Predicate<Companion.Entity> lowHealth(MinecraftServer server) {
+        return binding -> BoryaFabric.loadedBorya(server, binding) instanceof LivingEntity entity
+                && hasLowHealth(entity.getHealth(), entity.getMaxHealth());
+    }
+
+    static boolean hasLowHealth(float health, float maxHealth) {
+        return Float.isFinite(maxHealth) && health > 0 && health <= maxHealth * 0.25f;
+    }
+
+    private static View page(int page, int maxPage, List<CompanionCard> candidates, Optional<Details> selected) {
+        var visible = candidates.stream().limit(PAGE_SIZE).map(BoryaSkillMenu::card).toList();
+        return new View(page, page < maxPage && candidates.size() > PAGE_SIZE, visible, selected);
     }
 
     private static Result perform(CompanionRegistry registry, UUID actor, Request request) {

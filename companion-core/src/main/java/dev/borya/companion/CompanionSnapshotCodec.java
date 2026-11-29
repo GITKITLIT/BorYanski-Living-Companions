@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Versioned registry payload stored by the game adapter in the world save. */
@@ -26,6 +27,8 @@ public final class CompanionSnapshotCodec {
             .create();
     private static final TypeAdapter<List<Companion>> COMPANIONS = GSON.getAdapter(new TypeToken<List<Companion>>() {});
     private static final TypeAdapter<Map<UUID, UUID>> SELECTIONS = GSON.getAdapter(new TypeToken<Map<UUID, UUID>>() {});
+    private static final TypeAdapter<Map<UUID, Set<UUID>>> FAVORITES =
+            GSON.getAdapter(new TypeToken<Map<UUID, Set<UUID>>>() {});
 
     private CompanionSnapshotCodec() {}
 
@@ -47,6 +50,7 @@ public final class CompanionSnapshotCodec {
             List<Companion> companions = null;
             Map<UUID, UUID> selections = null;
             Boolean legacyImported = null;
+            Map<UUID, Set<UUID>> favorites = Map.of();
             var fields = new HashSet<String>();
             input.beginObject();
             while (input.hasNext()) {
@@ -59,6 +63,7 @@ public final class CompanionSnapshotCodec {
                     case "companions" -> companions = COMPANIONS.read(input);
                     case "selections" -> selections = SELECTIONS.read(input);
                     case "legacySkillsImported" -> legacyImported = input.nextBoolean();
+                    case "favorites" -> favorites = FAVORITES.read(input);
                     default -> input.skipValue();
                 }
             }
@@ -67,7 +72,7 @@ public final class CompanionSnapshotCodec {
                     || selections == null || legacyImported == null) {
                 throw new IllegalArgumentException("Incomplete companion snapshot");
             }
-            return new CompanionRegistry.Snapshot(version, companions, selections, legacyImported);
+            return new CompanionRegistry.Snapshot(version, companions, selections, legacyImported, favorites);
         } catch (IOException | RuntimeException error) {
             // A world can contain private player text. Do not put parsing errors with values into the game log.
             throw new IllegalArgumentException("Invalid companion snapshot payload");

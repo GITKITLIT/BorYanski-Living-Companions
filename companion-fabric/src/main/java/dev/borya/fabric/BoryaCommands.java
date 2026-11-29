@@ -52,7 +52,7 @@ final class BoryaCommands {
                 .then(lifeCommands()).then(legacySkillCommands()).then(BoryaTransferCommands.command())
                 .then(new BoryaReleaseCommand().command())
                 .then(new BoryaRemoveCommand().command())
-                .then(new BoryaRecallCommand().command())
+                .then(BoryaRecallCommand.command())
                 .then(literal("stop").then(argument("companion", UuidArgumentType.uuid())
                         .suggests(BoryaCommands::suggestOwned).executes(context -> setStopped(context, true))
                         .then(literal("off").executes(context -> setStopped(context, false)))))
@@ -348,13 +348,9 @@ final class BoryaCommands {
         var actor = source.getPlayerOrThrow().getUuid();
         var state = state(source);
         var companion = owned(state, actor, id(context));
-        if (!state.registry().setEmergencyStop(actor, companion.id(), stopped)) {
+        if (!BoryaEmergencyStop.setStopped(source.getServer(), state, actor, companion, stopped)) {
             throw NO_ACCESS.create();
         }
-        if (companion.routine().stopped() != stopped) {
-            state.markDirty();
-        }
-        companion.entity().ifPresent(binding -> BoryaEmergencyStop.apply(BoryaFabric.loadedBorya(source.getServer(), binding), stopped));
         return stopped
                 ? tell(source, "stopped", "Emergency stop enabled for %1$s · %2$s.", companion.name(), companion.id().toString())
                 : tell(source, "stop_cleared", "Emergency stop cleared for %1$s · %2$s.", companion.name(), companion.id().toString());
