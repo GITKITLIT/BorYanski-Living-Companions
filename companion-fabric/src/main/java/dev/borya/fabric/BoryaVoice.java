@@ -100,7 +100,7 @@ final class BoryaVoice implements AutoCloseable {
             var budget = new CharacterBudget(BoryaCloudConfig.ledger(BoryaCloudConfig.Stage.TTS, !cloud),
                     profile.monthlyLimit());
             TtsProvider adapter = cloud
-                    ? new ElevenLabsTtsProvider(http, profile.uri(), BoryaApiProviders.key(profile).orElseThrow(),
+                    ? new ElevenLabsTtsProvider(http, profile.uri(), BoryaApiProviders.key(profile, true).orElseThrow(),
                             budget, profile.model(), profile.language(), profile.timeout())
                     : new PiperTtsProvider(http, "piper", profile.uri(), profile.timeout());
             var rate = new BoryaApiProviders.CallLimit(profile.ratePerMinute());

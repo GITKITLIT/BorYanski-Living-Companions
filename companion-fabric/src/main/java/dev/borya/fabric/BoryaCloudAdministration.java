@@ -53,7 +53,7 @@ public final class BoryaCloudAdministration {
     public static CompletableFuture<Probe> probe(MinecraftServer server, UUID actor, Stage stage, boolean local, Catalog query) {
         return onHost(server, actor, service -> {
             var profile = service.savedProfile(stage, local);
-            return service.adminJob(profile, transport -> request(transport, profile, query));
+            return service.adminJob(profile, transport -> request(transport, profile, !local, query));
         });
     }
 
@@ -75,7 +75,7 @@ public final class BoryaCloudAdministration {
         }).thenCompose(future -> future);
     }
 
-    private static Probe request(ProviderHttp transport, Profile profile, Catalog query) throws IOException, InterruptedException {
+    private static Probe request(ProviderHttp transport, Profile profile, boolean cloud, Catalog query) throws IOException, InterruptedException {
         boolean eleven = profile.provider() == Provider.ELEVENLABS;
         var endpoint = switch (query) {
             case MODELS -> {
@@ -99,7 +99,7 @@ public final class BoryaCloudAdministration {
             }
         };
         long start = System.nanoTime();
-        var response = transport.get(endpoint, BoryaApiProviders.key(profile), eleven, profile.timeout(), 262_144);
+        var response = transport.get(endpoint, BoryaApiProviders.key(profile, cloud), eleven, profile.timeout(), 262_144);
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         int status = response.statusCode();
         if (status != 200) {
@@ -140,7 +140,7 @@ public final class BoryaCloudAdministration {
         var text = language == Language.RU ? "Привет, я Боря!" : "Hi, I'm Borya!";
         var budget = new CharacterBudget(BoryaCloudConfig.ledger(Stage.TTS, local), profile.monthlyLimit());
         TtsProvider provider = local ? new PiperTtsProvider(transport, "piper", profile.uri(), profile.timeout())
-                : new ElevenLabsTtsProvider(transport, profile.uri(), BoryaApiProviders.key(profile).orElseThrow(),
+                : new ElevenLabsTtsProvider(transport, profile.uri(), BoryaApiProviders.key(profile, true).orElseThrow(),
                         budget, profile.model(), profile.language(), profile.timeout());
         if (local && !budget.reserve(text.length())) {
             throw new IOException("TTS budget exhausted");

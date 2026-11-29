@@ -413,11 +413,8 @@ final class BoryaChat implements AutoCloseable {
         }
         if (allowed) {
             service.cloudConsent.add(player.getUuid());
-            service.sttCloudConsent.add(player.getUuid());
         } else {
             service.cloudConsent.remove(player.getUuid());
-            service.sttCloudConsent.remove(player.getUuid());
-            service.ptt.cancel(player, true);
             service.dialogue.cancel(player.getUuid());
         }
         tell(player, allowed ? "cloud_on" : "cloud_off");

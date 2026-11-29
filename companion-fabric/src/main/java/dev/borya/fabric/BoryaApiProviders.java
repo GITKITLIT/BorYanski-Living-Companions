@@ -27,7 +27,7 @@ final class BoryaApiProviders {
                 continue;
             }
             var adapter = new OpenAiCompatibleProvider(http, cloud ? "cloud-chat" : "local-chat",
-                    profile.uri(), profile.model(), () -> key(profile), profile.timeout(), profile.completionTokens()
+                    profile.uri(), profile.model(), () -> key(profile, cloud), profile.timeout(), profile.completionTokens()
                             ? OpenAiCompatibleProvider.TokenLimit.COMPLETION_TOKENS
                             : OpenAiCompatibleProvider.TokenLimit.LEGACY_TOKENS);
             var budget = new CharacterBudget(BoryaCloudConfig.ledger(Stage.LLM, !cloud), profile.monthlyLimit());
@@ -57,7 +57,7 @@ final class BoryaApiProviders {
                 continue;
             }
             SttProvider provider = cloud
-                    ? new GroqSttProvider(http, profile.uri(), key(profile).orElseThrow(), profile.model(),
+                    ? new GroqSttProvider(http, profile.uri(), key(profile, cloud).orElseThrow(), profile.model(),
                         profile.language(), profile.timeout())
                     : new VoskSttProvider(http, profile.uri(), profile.timeout());
             providers.add(new Recognizer(provider, cloud, new CallLimit(profile.ratePerMinute()),
@@ -66,9 +66,12 @@ final class BoryaApiProviders {
         return List.copyOf(providers);
     }
 
-    static Optional<String> key(Profile profile) {
+    static Optional<String> key(Profile profile, boolean cloud) {
         if (!profile.secret().isBlank()) {
             return Optional.of(profile.secret());
+        }
+        if (!cloud) {
+            return Optional.empty();
         }
         String name = switch (profile.provider()) {
             case GROQ, GROQ_WHISPER -> "GROQ_API_KEY";
@@ -80,7 +83,7 @@ final class BoryaApiProviders {
     }
 
     static boolean available(Profile profile, boolean cloud) {
-        return profile.enabled() && (!cloud || key(profile).isPresent());
+        return profile.enabled() && (!cloud || key(profile, true).isPresent());
     }
 
     record Recognizer(SttProvider provider, boolean cloud, CallLimit rate, CharacterBudget budget) {

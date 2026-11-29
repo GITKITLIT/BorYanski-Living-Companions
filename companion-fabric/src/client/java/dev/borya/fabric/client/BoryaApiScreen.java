@@ -125,7 +125,7 @@ public final class BoryaApiScreen extends Screen {
         int actionY = height - 52;
         button(label("catalog"), x, actionY, cell - 2, this::loadCatalog);
         button(label(stage == Stage.TTS && catalog.isEmpty() ? "preview" : "use_item"), x + cell, actionY, cell - 2,
-                stage == Stage.TTS ? this::ttsAction : this::useCatalogItem);
+                stage == Stage.TTS ? this::ttsAction : this::useCatalogItem).active = stage == Stage.TTS || !catalog.isEmpty();
         button(label("save"), x + 2 * cell, actionY, cell - 2, this::save);
         consentButton = button(consentLabel(stage, 1 << stage.ordinal()), x + 3 * cell, actionY, boxWidth - 3 * cell,
                 () -> toggleConsent(1 << stage.ordinal()));
@@ -183,7 +183,7 @@ public final class BoryaApiScreen extends Screen {
             return;
         }
         input(Field.ENDPOINT, profile.endpoint(), 0, 0, true);
-        input(Field.MODEL, profile.model(), 1, 0, false);
+        input(Field.MODEL, profile.model(), 1, 0, stage != Stage.TTS);
         if (stage == Stage.TTS) {
             input(Field.VOICE, profile.voice(), 1, 1, false);
         }
@@ -222,6 +222,9 @@ public final class BoryaApiScreen extends Screen {
         };
         widget.setMaxLength(field.max);
         widget.setText(value);
+        if (field != Field.KEY) {
+            widget.setCursorToStart(false);
+        }
         if (field == Field.KEY) {
             widget.setRenderTextProvider((visible, offset) -> Text.literal("•".repeat(visible.length())).asOrderedText());
             widget.setPlaceholder(label("key_placeholder"));
