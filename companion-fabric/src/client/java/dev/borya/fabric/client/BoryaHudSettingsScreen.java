@@ -4,6 +4,7 @@ import dev.borya.fabric.client.BoryaHudSettings.Animation;
 import dev.borya.fabric.client.BoryaHudSettings.Background;
 import dev.borya.fabric.client.BoryaHudSettings.Layout;
 import dev.borya.fabric.client.BoryaHudSettings.Mode;
+import dev.borya.fabric.client.BoryaHudSettings.NotificationFrequency;
 import dev.borya.fabric.client.BoryaHudSettings.Position;
 import dev.borya.fabric.client.BoryaHudSettings.Scale;
 import dev.borya.fabric.client.BoryaHudSettings.Visibility;
@@ -29,6 +30,7 @@ final class BoryaHudSettingsScreen extends Screen {
     private Scale scale;
     private Background background;
     private Animation animation;
+    private NotificationFrequency notifications;
     private boolean saveFailed;
     private int top;
     private int actionsY;
@@ -67,6 +69,8 @@ final class BoryaHudSettingsScreen extends Screen {
             cycle("visibility", Visibility.values(), visibility, left, y, controlWidth, value -> visibility = value)
                     .setTooltip(Tooltip.of(label("visibility.hint")));
             cycle("animation", Animation.values(), animation, left, y + step, controlWidth, value -> animation = value);
+            cycle("notifications", NotificationFrequency.values(), notifications, left, y + 2 * step, controlWidth,
+                    value -> notifications = value).setTooltip(Tooltip.of(label("notifications.hint")));
         }
 
         int buttonWidth = (controlWidth - 8) / 3;
@@ -78,7 +82,7 @@ final class BoryaHudSettingsScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.cancel"), button -> close())
                 .dimensions(left + buttonWidth + 4, actionsY, buttonWidth, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), button -> {
-            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background, animation));
+            saveFailed = !settings.save(new Layout(mode, visibility, position, scale, background, animation, notifications));
             if (!saveFailed) {
                 close();
             }
@@ -103,6 +107,7 @@ final class BoryaHudSettingsScreen extends Screen {
         scale = source.scale();
         background = source.background();
         animation = source.animation();
+        notifications = source.notifications();
     }
 
     @Override

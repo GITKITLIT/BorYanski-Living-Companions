@@ -25,7 +25,7 @@ public final class BoryaClient implements ClientModInitializer {
                 "key.boryansk.hud", GLFW.GLFW_KEY_J, "key.categories.boryansk"));
         var hudSettings = new BoryaHudSettings();
         var hud = new BoryaHudView(hudSettings);
-        ClientPlayNetworking.registerGlobalReceiver(Update.ID, (update, context) -> hud.accept(update));
+        ClientPlayNetworking.registerGlobalReceiver(Update.ID, (update, context) -> hud.accept(update, context.client()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> hud.reset());
         HudRenderCallback.EVENT.register((context, tickCounter) -> hud.render(MinecraftClient.getInstance(), context));
         ClientPlayNetworking.registerGlobalReceiver(Reply.ID, (reply, context) -> {

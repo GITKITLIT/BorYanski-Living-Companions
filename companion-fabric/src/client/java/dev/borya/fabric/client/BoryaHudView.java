@@ -38,12 +38,14 @@ final class BoryaHudView {
     private Boolean visibilityOverride;
     private UUID interactionTarget;
     private long interactionUntil;
+    private long lastNotificationAt = Long.MIN_VALUE;
     private UUID subscription;
     private Card card;
     private HealthTransition healthTransition;
 
     BoryaHudView(BoryaHudSettings settings) {
         this.settings = settings;
+        visibility = settings.current().visibility();
     }
 
     void toggle(MinecraftClient client) {
@@ -113,10 +115,11 @@ final class BoryaHudView {
             clearCard();
             return;
         }
+        boolean alerts = settings.current().notifications().intervalMs > 0;
         boolean requested = switch (visibility) {
-            case MANUAL -> Boolean.TRUE.equals(visibilityOverride);
+            case MANUAL -> alerts || Boolean.TRUE.equals(visibilityOverride);
             case AUTOMATIC -> true;
-            case INTERACTION -> interactionTarget != null;
+            case INTERACTION -> alerts || interactionTarget != null;
             case OFF -> false;
         };
         if (requested == (subscription != null)) {
@@ -145,7 +148,7 @@ final class BoryaHudView {
         };
     }
 
-    void accept(Update update) {
+    void accept(Update update, MinecraftClient client) {
         if (!update.subscription().equals(subscription)) {
             return;
         }
@@ -162,12 +165,47 @@ final class BoryaHudView {
             long now = Util.getMeasuringTimeMs();
             healthTransition = new HealthTransition(visualHealth(card, now), now, durationMs);
         }
+        notifyChange(client, card, next);
         card = next;
+    }
+
+    private void notifyChange(MinecraftClient client, Card previous, Card next) {
+        var layout = settings.current();
+        int intervalMs = layout.notifications().intervalMs;
+        if (intervalMs == 0 || layout.visibility() == Visibility.OFF || previous == null
+                || !previous.id().equals(next.id()) || client.player == null || client.currentScreen != null
+                || client.options.hudHidden) {
+            return;
+        }
+        Text reason;
+        if (previous.status() != next.status()) {
+            reason = BoryaClient.lifeStatus(next.status());
+        } else if (next.status() == Status.ALIVE && previous.healthPercent() > LOW_HEALTH_PERCENT
+                && needsAttention(next)) {
+            reason = message("low_health", next.healthPercent());
+        } else {
+            return;
+        }
+
+        long now = Util.getMeasuringTimeMs();
+        if (lastNotificationAt != Long.MIN_VALUE && now - lastNotificationAt < intervalMs) {
+            return;
+        }
+        lastNotificationAt = now;
+        var font = client.textRenderer;
+        int available = client.getWindow().getScaledWidth() - 16;
+        String id = next.id().toString();
+        if (font.getWidth(message("alert", "", id, reason)) + font.getWidth("…") > available) {
+            id = shortId(next.id());
+        }
+        int nameWidth = available - font.getWidth(message("alert", "", id, reason));
+        client.player.sendMessage(message("alert", trimText(font, next.name(), nameWidth), id, reason), true);
     }
 
     void reset() {
         subscription = null;
         visibilityOverride = null;
+        lastNotificationAt = Long.MIN_VALUE;
         clearInteraction();
         clearCard();
     }
@@ -270,8 +308,7 @@ final class BoryaHudView {
     private static void renderCompact(DrawContext context, TextRenderer font, Card selected, int width) {
         int right = width - TEXT_RIGHT_PADDING;
         int available = right - TEXT_LEFT;
-        String uuid = selected.id().toString();
-        String suffix = uuid.substring(uuid.length() - 8);
+        String suffix = shortId(selected.id());
         int suffixWidth = font.getWidth(suffix);
         draw(context, font, selected.name(), TEXT_LEFT, 5, available - suffixWidth - 7, NAME_COLOR);
         context.drawTextWithShadow(font, suffix, right - suffixWidth, 5, ID_COLOR);
@@ -344,10 +381,20 @@ final class BoryaHudView {
     }
 
     private static void draw(DrawContext context, TextRenderer font, String text, int x, int y, int width, int color) {
-        if (font.getWidth(text) > width) {
-            text = font.trimToWidth(text, Math.max(0, width - font.getWidth("…"))) + "…";
+        context.drawTextWithShadow(font, trimText(font, text, width), x, y, color);
+    }
+
+    private static String trimText(TextRenderer font, String text, int width) {
+        if (font.getWidth(text) <= width) {
+            return text;
         }
-        context.drawTextWithShadow(font, text, x, y, color);
+        int ellipsisWidth = font.getWidth("…");
+        return width < ellipsisWidth ? "" : font.trimToWidth(text, width - ellipsisWidth) + "…";
+    }
+
+    private static String shortId(UUID id) {
+        String uuid = id.toString();
+        return uuid.substring(uuid.length() - 8);
     }
 
     private static Text message(String key, Object... args) {
