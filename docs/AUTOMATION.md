@@ -45,6 +45,20 @@ python3 scripts/lab.py e2e client2
 
 Для первого запуска Wrapper за прокси используйте настройки Java/Gradle, соответствующие доверенному прокси вашей среды. Облачная проверка использовала доверенный CA стенда и прокси для сетевых репозиториев. Эти значения не записаны в репозиторий.
 
+## Два тестовых клиента без онлайн-сессии
+
+Соберите дополнение и запустите команды в трёх отдельных терминалах. Сервер слушает только `127.0.0.1:25578`, мир `borya-offline-test`. MCPFabric продолжает требовать свой токен и слушает loopback. Офлайн-имена имеют отдельные UUID, поэтому используйте свежий тестовый мир.
+
+```sh
+./gradlew :companion-core:build :companion-fabric:build
+jar=companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.1.jar
+python3 scripts/lab.py start companion-offline-server --accept-eula --companion-jar "$jar"
+python3 scripts/lab.py start companion-client1 --companion-jar "$jar"
+python3 scripts/lab.py start companion-client2 --companion-jar "$jar"
+```
+
+В обоих клиентах откройте «Сетевая игра» и подключитесь к `127.0.0.1:25578`. Сверьте два имени командой `list` через `BoryaCompanionOffline`. Перенесите тестовые сценарии ниже на этот сервер. Для просмотра состояния используйте `lab-mcp.py` с экземплярами `BoryaCompanion1`, `BoryaCompanion2` и `BoryaCompanionOffline`. Чтобы сохранить мир, выполните `save-all flush` на серверном bridge. При завершении используйте `lab.py stop` для каждого из трёх профилей. [Проверенные сценарии](../PLAYTEST.md#локальная-проверка-b02b05-на-двух-клиентах)
+
 ## B01.1 — покупка навыка в LAN и на выделенном сервере
 
 Эти прогоны отложены до Linux-стенда с двумя авторизованными Minecraft-сеансами. Используйте отдельную копию тестового мира для каждого прогона. Запишите режим, версии, SHA-256 оригинального JAR, роли игроков A/B, имена bridge, локаль и GUI Scale.
