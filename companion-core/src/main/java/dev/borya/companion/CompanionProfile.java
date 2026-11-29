@@ -11,7 +11,8 @@ public record CompanionProfile(Appearance appearance, Personality personality) {
             validateRgb(leftEyeRgb);
             validateRgb(rightEyeRgb);
             validateRgb(collarRgb);
-            Objects.requireNonNull(sex, "sex");+            symbol = symbol.strip();
+            Objects.requireNonNull(sex, "sex");
+            symbol = symbol.strip();
             if (symbol.codePointCount(0, symbol.length()) > 8 || symbol.codePoints().anyMatch(Character::isISOControl)) {
                 throw new IllegalArgumentException("Symbol must contain at most eight code points without controls");
             }
