@@ -574,6 +574,28 @@ final class BoryaSkillMenuTest {
         }
     }
 
+    @Test
+    void menuCardsExposeModIdAndNeverContainUuidSlices() {
+        var first = registry.create(id(101), owner, Optional.of(owner), "Борянский хан").id();
+        assertTrue(registry.select(owner, first));
+        var view = filteredView(0, "хан1", LifeFilter.ALL);
+        assertEquals(1, view.cards().size());
+        var card = view.cards().getFirst();
+        assertEquals("Борянский хан1", card.modId());
+        assertEquals("Борянский хан1", view.selected().orElseThrow().card().modId());
+        assertFalse(card.modId().contains(first.toString().substring(0, 8)));
+
+        var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
+        try {
+            Reply.CODEC.encode(buffer, new Reply(UUID.randomUUID(), Result.VIEWED, Optional.of(view)));
+            var decoded = Reply.CODEC.decode(buffer);
+            assertEquals("Борянский хан1", decoded.view().orElseThrow().cards().getFirst().modId());
+            assertEquals("Борянский хан1", decoded.view().orElseThrow().selected().orElseThrow().card().modId());
+        } finally {
+            buffer.release();
+        }
+    }
+
     private UUID create(UUID companion, UUID player) {
         return registry.create(companion, player, Optional.of(player), "Боря").id();
     }

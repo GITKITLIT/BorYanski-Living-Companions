@@ -14,6 +14,7 @@ import dev.borya.fabric.network.CompanionDialoguePackets.Caption;
 import dev.borya.fabric.network.CompanionDialoguePackets.Resolution;
 import dev.borya.fabric.network.CompanionDialoguePackets.Thinking;
 import dev.borya.fabric.network.CompanionVoicePackets.Source;
+import dev.borya.fabric.network.CompanionPttPackets;
 import io.netty.buffer.Unpooled;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,6 +78,24 @@ final class BoryaVoiceTest {
                     () -> new Audio(turn, companion, 75, -1, Optional.empty(), new byte[CatVoice.MAX_BYTES + 2]));
             assertThrows(IllegalArgumentException.class,
                     () -> new Audio(turn, companion, 75, 1, Optional.empty(), speech.pcm()));
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void pttTargetPacketPreservesModId() {
+        var attempt = UUID.randomUUID();
+        var companion = UUID.randomUUID();
+        var state = new CompanionPttPackets.State(attempt,
+                Optional.of(new CompanionPttPackets.Target(companion, "Борянский хан3", "Борянский хан")));
+        var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
+        try {
+            CompanionPttPackets.State.CODEC.encode(buffer, state);
+            var decoded = CompanionPttPackets.State.CODEC.decode(buffer);
+            assertEquals(state, decoded);
+            assertEquals("Борянский хан3", decoded.target().orElseThrow().modId());
+            assertFalse(buffer.isReadable());
         } finally {
             buffer.release();
         }

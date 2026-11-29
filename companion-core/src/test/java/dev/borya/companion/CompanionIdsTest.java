@@ -391,4 +391,27 @@ final class CompanionIdsTest {
         assertFalse(registry.suggestModIds(UUID.randomUUID(), CompanionCard.Filter.ALL, "", 10).toString()
                 .contains(c.id().toString().substring(0, 8)));
     }
+
+    @Test
+    void handlesScaleOfFiveThousandCompanionsAndUnicodeEquivalence() {
+        var registry = new CompanionRegistry(COSTS, POLICY, 10_000);
+        var owner = UUID.randomUUID();
+        for (int i = 0; i < 4_999; i++) {
+            String name = switch (i % 4) {
+                case 0 -> "Борянский хан";
+                case 1 -> "Мурка";
+                case 2 -> "Botya";
+                default -> "Рыжик9";
+            };
+            registry.create(UUID.randomUUID(), owner, Optional.of(owner), name);
+        }
+        var decomposed = registry.create(UUID.randomUUID(), owner, Optional.of(owner), "И\u0306осиф Кот");
+        assertEquals(Optional.of("Йосиф Кот5000"), registry.modId(decomposed.id()));
+        assertEquals(Optional.of(decomposed.id()), registry.resolve("И\u0306осиф   кот5000"));
+        assertEquals(Optional.of(decomposed.id()), registry.resolve("йосиф кот5000"));
+
+        var restored = restart(registry);
+        assertEquals(5_000, restored.snapshot().ids().lastIssued());
+        assertEquals(Optional.of("Йосиф Кот5000"), restored.modId(decomposed.id()));
+    }
 }
