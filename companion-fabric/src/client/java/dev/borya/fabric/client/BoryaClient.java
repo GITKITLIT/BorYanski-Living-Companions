@@ -7,6 +7,7 @@ import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionProfilePackets;
 import dev.borya.fabric.network.CompanionCloudConsent;
+import dev.borya.fabric.network.CompanionVoiceSettingsPackets;
 import dev.borya.fabric.network.CompanionPttPackets.State;
 import dev.borya.fabric.network.CompanionPttPackets.Transcript;
 import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
@@ -47,6 +48,11 @@ public final class BoryaClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(CompanionCloudConsent.ID, (packet, context) -> {
             if (context.client().currentScreen instanceof BoryaApiScreen screen) {
                 screen.acceptConsent(packet.mask());
+            }
+        });
+        ClientPlayNetworking.registerGlobalReceiver(CompanionVoiceSettingsPackets.Reply.ID, (packet, context) -> {
+            if (context.client().currentScreen instanceof BoryaApiVoiceSettingsScreen screen) {
+                screen.accept(packet);
             }
         });
         var ptt = new BoryaPttClient();

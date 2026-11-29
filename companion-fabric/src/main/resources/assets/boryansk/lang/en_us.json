@@ -421,7 +421,7 @@
   "voice.boryansk.on": "On",
   "voice.boryansk.off": "Off",
   "voice.boryansk.not_owned": "You do not own that companion.",
-  "voice.boryansk.settings": "%1$s · %2$s · Speech %3$s · Meows %4$s · Volume %5$s%%",
+  "voice.boryansk.settings": "%1$s · Speech %2$s · Meows %3$s · Volume %4$s%%",
   "voice.boryansk.cloud_unavailable": "This server has not enabled ElevenLabs voice.",
   "voice.boryansk.cloud_info": "ElevenLabs voice sends companion reply text to ElevenLabs. Use /boryan voice-cloud on to consent for this connection or /boryan voice-cloud off to withdraw.",
   "voice.boryansk.cloud_on": "ElevenLabs may receive companion reply text during this connection. Use /boryan voice-cloud off to withdraw.",
@@ -488,5 +488,15 @@
   "screen.boryansk.api.privacy_TTS": "The server may send Borya’s reply to the configured TTS provider for this connection. Requests may cost the server operator.",
   "screen.boryansk.api.query_MODELS": "Refresh models",
   "screen.boryansk.api.query_VOICES": "Refresh voice IDs",
-  "screen.boryansk.api.query_QUOTA": "Check quota"
+  "screen.boryansk.api.query_QUOTA": "Check quota",
+  "screen.boryansk.api.microphone": "Microphone",
+  "screen.boryansk.api.mic_default": "System microphone",
+  "screen.boryansk.api.selected_voice": "Borya’s voice",
+  "screen.boryansk.api.speech_true": "Speech on",
+  "screen.boryansk.api.speech_false": "Speech off",
+  "screen.boryansk.api.meow_true": "Meows on",
+  "screen.boryansk.api.meow_false": "Meows off",
+  "screen.boryansk.api.volume": "Volume %s%%",
+  "screen.boryansk.api.voice_unavailable": "Select a living companion you own first.",
+  "screen.boryansk.api.voice_stale": "Selection changed. Review these settings before saving."
 }

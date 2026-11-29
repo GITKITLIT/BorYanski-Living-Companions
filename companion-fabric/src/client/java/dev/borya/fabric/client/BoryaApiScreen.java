@@ -2,7 +2,6 @@ package dev.borya.fabric.client;
 
 import dev.borya.companion.ai.AiProvider.Language;
 import dev.borya.companion.voice.PcmAudio;
-import dev.borya.companion.voice.SttProvider;
 import dev.borya.fabric.BoryaCloudAdministration;
 import dev.borya.fabric.BoryaCloudAdministration.Catalog;
 import dev.borya.fabric.BoryaCloudConfig.Mode;
@@ -97,7 +96,16 @@ public final class BoryaApiScreen extends Screen {
             }
         }
         button(label("back"), x, height - 28, boxWidth / 4, this::close);
-        button(label("mic_test"), x + boxWidth / 4 + 4, height - 28, boxWidth / 4, this::testMicrophone);
+        button(label("microphone"), x + boxWidth / 4 + 4, height - 28, boxWidth / 4, () -> {
+            if (remember()) {
+                client.setScreen(new BoryaMicrophoneScreen(this));
+            }
+        });
+        button(label("selected_voice"), x + boxWidth * 3 / 4, baseline == null ? 111 : height - 77, boxWidth / 4, () -> {
+            if (remember()) {
+                client.setScreen(new BoryaApiVoiceSettingsScreen(this));
+            }
+        });
         if (baseline == null) {
             for (var choice : Stage.values()) {
                 int bit = 1 << choice.ordinal();
@@ -106,7 +114,7 @@ public final class BoryaApiScreen extends Screen {
             return;
         }
         tabs();
-        if (height < 182) {
+        if (height < 222) {
             status = label("small");
             return;
         }
@@ -119,7 +127,7 @@ public final class BoryaApiScreen extends Screen {
         button(label(stage == Stage.TTS && catalog.isEmpty() ? "preview" : "use_item"), x + cell, actionY, cell - 2,
                 stage == Stage.TTS ? this::ttsAction : this::useCatalogItem);
         button(label("save"), x + 2 * cell, actionY, cell - 2, this::save);
-        button(consentLabel(stage, 1 << stage.ordinal()), x + 3 * cell, actionY, boxWidth - 3 * cell,
+        consentButton = button(consentLabel(stage, 1 << stage.ordinal()), x + 3 * cell, actionY, boxWidth - 3 * cell,
                 () -> toggleConsent(1 << stage.ordinal()));
         button(label("reset_profile"), x + 2 * cell + 4, height - 28, cell - 4, this::resetProfile);
         button(label(limits ? "connection" : "limits"), x + 3 * cell, height - 28, boxWidth - 3 * cell,
@@ -184,8 +192,9 @@ public final class BoryaApiScreen extends Screen {
         }
         if (!local || profile.provider() == Provider.OPENAI_COMPATIBLE) {
             input(Field.KEY, pendingKey, 2, 0, false);
-            if (stage == Stage.LLM) {
-                button(label(clearKey ? "key_clearing" : "clear_key"), x + boxWidth / 2 + 6, fieldsY + 42,
+            {
+                int y = stage == Stage.LLM ? fieldsY + 42 : fieldsY + 63;
+                button(label(clearKey ? "key_clearing" : "clear_key"), x + boxWidth / 2 + 6, y,
                         boxWidth / 2 - 14, () -> {
                             clearKey = !clearKey;
                             pendingKey = "";
@@ -434,22 +443,6 @@ public final class BoryaApiScreen extends Screen {
         }
     }
 
-    private void testMicrophone() {
-        runAudioTest(() -> {
-            byte[] samples = new byte[SttProvider.SAMPLE_RATE * 2];
-            try {
-                int length = BoryaMicrophone.capture(samples, () -> true, () -> {});
-                int peak = 0;
-                for (int i = 0; i < length; i += 2) {
-                    peak = Math.max(peak, Math.abs((short) ((samples[i] & 255) | (samples[i + 1] << 8))));
-                }
-                return label("mic_level", length / 32, peak * 100 / 32768);
-            } finally {
-                Arrays.fill(samples, (byte) 0);
-            }
-        });
-    }
-
     private void runAudioTest(java.util.concurrent.Callable<Text> action) {
         if (!AUDIO_TEST_BUSY.compareAndSet(false, true)) {
             return;
@@ -517,12 +510,7 @@ public final class BoryaApiScreen extends Screen {
     static Text label(String name, Object... args) { return Text.translatable("screen.boryansk.api." + name, args); }
 
     private ButtonWidget button(Text text, int x, int y, int width, Runnable pressed) {
-        var widget = addDrawableChild(ButtonWidget.builder(text, button -> pressed.run()).dimensions(x, y, width, 20).build());
-        if (text.getContent() instanceof net.minecraft.text.TranslatableTextContent translated
-                && translated.getKey().startsWith("screen.boryansk.api.consent_")) {
-            consentButton = widget;
-        }
-        return widget;
+        return addDrawableChild(ButtonWidget.builder(text, button -> pressed.run()).dimensions(x, y, width, 20).build());
     }
 
     private ButtonWidget consentButton;
@@ -530,10 +518,19 @@ public final class BoryaApiScreen extends Screen {
     private static Mode next(Mode current) { return Mode.values()[(current.ordinal() + 1) % Mode.values().length]; }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.renderBackground(context, mouseX, mouseY, delta);
         context.fill(x - 5, 2, x + boxWidth + 5, height - 3, 0xEF21180F);
         context.drawBorder(x - 5, 2, boxWidth + 10, height - 5, 0xFFB68B4A);
-        context.fill(x, 62, x + boxWidth, height - 55, 0xFF302D29);
+        int bottom = baseline == null ? Math.min(height - 35, 140) : height - 55;
+        context.fill(x, 62, x + boxWidth, bottom, 0xFF302D29);
+        context.fill(x, 62, x + boxWidth, 63, 0xFF635849);
+        context.fill(x, bottom - 1, x + boxWidth, bottom, 0xFF171412);
+    }
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 7, 0xFFFFD28B);
         for (var entry : inputs.entrySet()) {
             var widget = entry.getValue();
@@ -541,8 +538,8 @@ public final class BoryaApiScreen extends Screen {
             context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(label, Math.min(63, boxWidth / 4 - 2)),
                     x + 8 + (widget.getX() > x + boxWidth / 2 ? boxWidth / 2 : 0), widget.getY() + 5, 0xFFF0DAAE);
         }
-        super.render(context, mouseX, mouseY, delta);
-        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(status.getString(), boxWidth - 8),
+        int statusWidth = baseline == null ? boxWidth * 3 / 4 - 12 : boxWidth - 8;
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(status.getString(), statusWidth),
                 x + 4, baseline == null ? 115 : Math.max(6, height - 64), 0xFFFFDA93);
     }
 

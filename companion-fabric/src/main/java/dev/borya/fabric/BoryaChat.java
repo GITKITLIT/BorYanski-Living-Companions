@@ -20,6 +20,7 @@ import dev.borya.companion.ai.CompanionDialogue;
 import dev.borya.companion.ai.CompanionDialogue.Conversation;
 import dev.borya.companion.net.ProviderHttp;
 import dev.borya.fabric.network.CompanionCloudConsent;
+import dev.borya.fabric.network.CompanionVoiceSettingsPackets;
 import dev.borya.fabric.network.CompanionPttPackets.AudioInput;
 import dev.borya.fabric.network.CompanionPttPackets.Transcript;
 import dev.borya.fabric.network.CompanionPttPackets.Finish;
@@ -82,6 +83,12 @@ final class BoryaChat implements AutoCloseable {
 
     static void register() {
         BoryaVoice.register();
+        PayloadTypeRegistry.playC2S().register(CompanionVoiceSettingsPackets.Request.ID,
+                CompanionVoiceSettingsPackets.Request.CODEC);
+        PayloadTypeRegistry.playS2C().register(CompanionVoiceSettingsPackets.Reply.ID,
+                CompanionVoiceSettingsPackets.Reply.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(CompanionVoiceSettingsPackets.Request.ID,
+                (packet, context) -> voiceSettings(context.player(), packet));
         PayloadTypeRegistry.playC2S().register(CompanionCloudConsent.ID, CompanionCloudConsent.CODEC);
         PayloadTypeRegistry.playS2C().register(CompanionCloudConsent.ID, CompanionCloudConsent.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(CompanionCloudConsent.ID, (packet, context) -> {
@@ -157,6 +164,34 @@ final class BoryaChat implements AutoCloseable {
                 service.onChat(player, message.getSignedContent());
             }
         });
+    }
+
+    private static void voiceSettings(ServerPlayerEntity player, CompanionVoiceSettingsPackets.Request packet) {
+        if (!ServerPlayNetworking.canSend(player, CompanionVoiceSettingsPackets.Reply.ID)) {
+            return;
+        }
+        var server = player.getServer();
+        var actor = player.getUuid();
+        var state = BoryaWorldState.get(server).orElse(null);
+        var target = state == null ? null : state.registry().selection(actor)
+                .flatMap(selection -> ownedTarget(player, selection.companionId())).orElse(null);
+        if (target == null) {
+            ServerPlayNetworking.send(player, new CompanionVoiceSettingsPackets.Reply(Optional.empty(), "", false));
+            return;
+        }
+        var change = packet.update().orElse(null);
+        var id = target.id();
+        boolean saved = false;
+        if (change != null && id.equals(change.companion())) {
+            var settings = new BoryaVoiceSettings(change.speech(), change.meow(), change.volume());
+            saved = state.setVoice(actor, id, settings);
+            if (saved) {
+                voiceChanged(server, id);
+            }
+        }
+        var actual = state.voice(id);
+        var values = new CompanionVoiceSettingsPackets.Values(id, actual.speech(), actual.meow(), actual.volume());
+        ServerPlayNetworking.send(player, new CompanionVoiceSettingsPackets.Reply(Optional.of(values), target.name(), saved));
     }
 
     private void updateConsent(ServerPlayerEntity player, int mask) {

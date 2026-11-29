@@ -421,7 +421,7 @@
   "voice.boryansk.on": "Вкл.",
   "voice.boryansk.off": "Выкл.",
   "voice.boryansk.not_owned": "Этот Боря вам не принадлежит.",
-  "voice.boryansk.settings": "%1$s · %2$s · Речь %3$s · Мяуканье %4$s · Громкость %5$s%%",
+  "voice.boryansk.settings": "%1$s · Речь %2$s · Мяуканье %3$s · Громкость %4$s%%",
   "voice.boryansk.cloud_unavailable": "На этом сервере не включена озвучка ElevenLabs.",
   "voice.boryansk.cloud_info": "Озвучка ElevenLabs отправляет текст ответов Бори в ElevenLabs. Согласие на время подключения — /boryan voice-cloud on, отзыв — /boryan voice-cloud off.",
   "voice.boryansk.cloud_on": "До отключения от сервера текст ответов Бори может передаваться ElevenLabs. Отзыв согласия — /boryan voice-cloud off.",
@@ -488,5 +488,15 @@
   "screen.boryansk.api.privacy_TTS": "Сервер может отправлять реплики Бори настроенному провайдеру озвучки до конца подключения. Запросы могут быть платными.",
   "screen.boryansk.api.query_MODELS": "Обновить модели",
   "screen.boryansk.api.query_VOICES": "Обновить ID голосов",
-  "screen.boryansk.api.query_QUOTA": "Проверить квоту"
+  "screen.boryansk.api.query_QUOTA": "Проверить квоту",
+  "screen.boryansk.api.microphone": "Микрофон",
+  "screen.boryansk.api.mic_default": "Системный микрофон",
+  "screen.boryansk.api.selected_voice": "Голос Бори",
+  "screen.boryansk.api.speech_true": "Речь вкл.",
+  "screen.boryansk.api.speech_false": "Речь выкл.",
+  "screen.boryansk.api.meow_true": "Мяуканье вкл.",
+  "screen.boryansk.api.meow_false": "Мяуканье выкл.",
+  "screen.boryansk.api.volume": "Громкость %s%%",
+  "screen.boryansk.api.voice_unavailable": "Выберите своего живого Борю.",
+  "screen.boryansk.api.voice_stale": "Выбор изменился. Проверьте настройки перед сохранением."
 }

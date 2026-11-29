@@ -10,16 +10,13 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.function.UnaryOperator;
 import net.minecraft.command.argument.UuidArgumentType;
 import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.text.ClickEvent;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 
 final class BoryaVoiceCommands {
     private BoryaVoiceCommands() {}
 
     static LiteralArgumentBuilder<ServerCommandSource> command() {
         return literal("voice").then(argument("companion", UuidArgumentType.uuid())
-                .suggests(BoryaCommands::suggestOwned)
                 .executes(context -> apply(context, UnaryOperator.identity()))
                 .then(literal("speech")
                         .then(literal("on").executes(context -> apply(context,
@@ -52,20 +49,12 @@ final class BoryaVoiceCommands {
         if (!next.equals(previous) && state.setVoice(player.getUuid(), id, next)) {
             BoryaChat.voiceChanged(server, id);
         }
-        String command = "/boryan voice " + id;
-        player.sendMessage(Text.translatable("voice.boryansk.settings", owned.name(), id.toString(),
-                flag(next.speech(), command + " speech "), flag(next.meow(), command + " meow "),
-                edit(Text.literal(Integer.toString(next.volume())), command + " volume ")), false);
+        player.sendMessage(Text.translatable("voice.boryansk.settings", owned.name(),
+                flag(next.speech()), flag(next.meow()), next.volume()), false);
         return 1;
     }
 
-    private static Text flag(boolean enabled, String command) {
-        return edit(Text.translatable("voice.boryansk." + (enabled ? "on" : "off")),
-                command + (enabled ? "off" : "on"));
-    }
-
-    private static Text edit(net.minecraft.text.MutableText label, String command) {
-        return label.formatted(Formatting.UNDERLINE).styled(style ->
-                style.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command)));
+    private static Text flag(boolean enabled) {
+        return Text.translatable("voice.boryansk." + (enabled ? "on" : "off"));
     }
 }
