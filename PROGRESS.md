@@ -494,3 +494,7 @@
 Второй прогон успешно собрал JAR и выполнил JUnit. FFmpeg прочитал часть команд сценария из stdin, поэтому распознавание в этом прогоне не запускалось. Повтор использует `-nostdin` и явный вход для Piper. [Второй прогон](https://github.com/GITKITLIT/BorYanski-Living-Companions/actions/runs/46307945583)
 
 Финальный JAR собран из `e8521a330f6e7792ff1a0f3edd241b78b9909b9c`. Маршрут подтверждённой голосовой реплики использует локальный ИИ или встроенный ответ и локальный Piper. [JAR и SHA-256](releases/0.2.0-alpha.3-b14-ptt/README.md) · [Тесты и замеры](test-environment/evidence/2026-11-29-b14-stt-ptt/README.md)
+
+## Cloud First — 30 ноября 2026
+
+Срез `feature/night-cloud-api` собран после `2ef981d`. Подключены облачные STT, LLM, TTS, независимые согласия, проверка транскрипции, офлайн-мяуканье и экран API. Доказательства, результаты и открытые пункты: [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
