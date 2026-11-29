@@ -498,5 +498,6 @@
   "screen.boryansk.api.meow_false": "Мяуканье выкл.",
   "screen.boryansk.api.volume": "Громкость %s%%",
   "screen.boryansk.api.voice_unavailable": "Выберите своего живого Борю.",
-  "screen.boryansk.api.voice_stale": "Выбор изменился. Проверьте настройки перед сохранением."
+  "screen.boryansk.api.voice_stale": "Выбор изменился. Проверьте настройки перед сохранением.",
+  "screen.boryansk.api.remote_unavailable": "Сокет администратора недоступен. Проверьте SSH-туннель."
 }

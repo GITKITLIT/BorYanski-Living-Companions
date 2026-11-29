@@ -40,28 +40,58 @@ public final class BoryaCloudAdministration {
 
     public static CompletableFuture<Settings> save(MinecraftServer server, UUID actor, Settings expected,
             Settings draft, Stage stage, boolean local, boolean clearKey, String newKey) {
-        return onHost(server, actor, service -> {
-            try {
-                service.saveSettings(expected, draft.publicView(), stage, local, clearKey, newKey);
-                return CompletableFuture.completedFuture(service.publicSettings());
-            } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
-                return CompletableFuture.failedFuture(new IllegalStateException("API settings could not be saved"));
-            }
-        });
+        return onHost(server, actor, service -> saveTo(service, expected, draft, stage, local, clearKey, newKey));
+    }
+
+    private static CompletableFuture<Settings> saveTo(BoryaChat service, Settings expected, Settings draft,
+            Stage stage, boolean local, boolean clearKey, String newKey) {
+        try {
+            java.util.Objects.requireNonNull(stage);
+            java.util.Objects.requireNonNull(newKey);
+            service.saveSettings(expected, draft.publicView(), stage, local, clearKey, newKey);
+            return CompletableFuture.completedFuture(service.publicSettings());
+        } catch (IOException | RuntimeException failure) {
+            return CompletableFuture.failedFuture(new IllegalStateException("API settings could not be saved"));
+        }
     }
 
     public static CompletableFuture<Probe> probe(MinecraftServer server, UUID actor, Stage stage, boolean local, Catalog query) {
-        return onHost(server, actor, service -> {
-            var profile = service.savedProfile(stage, local);
-            return service.adminJob(profile, transport -> request(transport, profile, !local, query));
-        });
+        return onHost(server, actor, service -> probeFrom(service, stage, local, query));
+    }
+
+    private static CompletableFuture<Probe> probeFrom(BoryaChat service, Stage stage, boolean local, Catalog query) {
+        var profile = service.savedProfile(stage, local);
+        return service.adminJob(profile, transport -> request(transport, profile, !local, query));
     }
 
     public static CompletableFuture<PcmAudio> preview(MinecraftServer server, UUID actor, boolean local, Language language) {
-        return onHost(server, actor, service -> {
-            var profile = service.savedProfile(Stage.TTS, local);
-            return service.adminJob(profile, transport -> synthesize(transport, profile, local, language));
-        });
+        return onHost(server, actor, service -> previewFrom(service, local, language));
+    }
+
+    private static CompletableFuture<PcmAudio> previewFrom(BoryaChat service, boolean local, Language language) {
+        var profile = service.savedProfile(Stage.TTS, local);
+        return service.adminJob(profile, transport -> synthesize(transport, profile, local, language));
+    }
+
+    static CompletableFuture<BoryaCloudAdminSocket.Result> dispatch(MinecraftServer server, BoryaChat service,
+            BoryaCloudAdminSocket.Request request) {
+        return server.submit(() -> switch (request.operation()) {
+            case READ -> CompletableFuture.completedFuture(
+                    BoryaCloudAdminSocket.Result.settings(service.publicSettings(), service.configurationRevision()));
+            case SAVE -> {
+                if (request.revision() != service.configurationRevision()) {
+                    yield CompletableFuture.<BoryaCloudAdminSocket.Result>failedFuture(
+                            new IllegalStateException("Stale cloud admin form"));
+                }
+                yield saveTo(service, request.expected(), request.draft(), request.stage(), request.local(),
+                        request.clearKey(), request.newKey()).thenApply(
+                                settings -> BoryaCloudAdminSocket.Result.settings(settings, service.configurationRevision()));
+            }
+            case PROBE -> probeFrom(service, request.stage(), request.local(), request.query())
+                    .thenApply(BoryaCloudAdminSocket.Result::probe);
+            case PREVIEW -> previewFrom(service, request.local(), java.util.Objects.requireNonNull(request.language()))
+                    .thenApply(BoryaCloudAdminSocket.Result::preview);
+        }).thenCompose(future -> future);
     }
 
     private static <T> CompletableFuture<T> onHost(MinecraftServer server, UUID actor,

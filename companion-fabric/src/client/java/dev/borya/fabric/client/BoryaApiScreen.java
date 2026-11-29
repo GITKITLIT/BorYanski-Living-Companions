@@ -3,6 +3,11 @@ package dev.borya.fabric.client;
 import dev.borya.companion.ai.AiProvider.Language;
 import dev.borya.companion.voice.PcmAudio;
 import dev.borya.fabric.BoryaCloudAdministration;
+import dev.borya.fabric.BoryaCloudAdminSocket;
+import dev.borya.fabric.BoryaCloudAdminSocket.Operation;
+import dev.borya.fabric.BoryaCloudAdminSocket.Request;
+import dev.borya.fabric.BoryaCloudAdminSocket.Result;
+import java.nio.file.Path;
 import dev.borya.fabric.BoryaCloudAdministration.Catalog;
 import dev.borya.fabric.BoryaCloudConfig.Mode;
 import dev.borya.fabric.BoryaCloudConfig.Profile;
@@ -32,6 +37,8 @@ import org.lwjgl.glfw.GLFW;
 public final class BoryaApiScreen extends Screen {
     private static final AtomicBoolean AUDIO_TEST_BUSY = new AtomicBoolean();
     private final Screen parent;
+    private Path remoteAdmin;
+    private long adminRevision;
     private Settings baseline;
     private Stage stage = Stage.STT;
     private boolean local;
@@ -79,14 +86,17 @@ public final class BoryaApiScreen extends Screen {
             if (ClientPlayNetworking.canSend(CompanionCloudConsent.ID)) {
                 ClientPlayNetworking.send(new CompanionCloudConsent(CompanionCloudConsent.READ));
             }
-            if (client.getServer() != null && client.player != null) {
-                BoryaCloudAdministration.read(client.getServer(), client.player.getUuid()).whenComplete((result, error) ->
+            remoteAdmin = remoteAddress();
+            if (client.player != null && (client.getServer() != null || remoteAdmin != null)) {
+                request(new Request(Operation.READ, null, null, null, false, false, null, null, null, 0),
+                        () -> BoryaCloudAdministration.read(client.getServer(), client.player.getUuid()), this::remoteSettings)
+                        .whenComplete((result, error) ->
                         client.execute(() -> {
                             if (client.currentScreen == this) {
                                 if (error == null) {
                                     reset(result);
                                 } else {
-                                    status = label("remote");
+                                    status = label(remoteAdmin == null ? "remote" : "remote_unavailable");
                                 }
                                 rebuild();
                             }
@@ -312,6 +322,32 @@ public final class BoryaApiScreen extends Screen {
         status = label("ready");
     }
 
+    private Path remoteAddress() {
+        var entry = client.getCurrentServerEntry();
+        var game = System.getenv("BORYA_CLOUD_ADMIN_GAME");
+        var path = System.getenv("BORYA_CLOUD_ADMIN_SOCKET");
+        if (client.getServer() != null || entry == null || game == null || !game.equals(entry.address)
+                || path == null || path.isBlank()) {
+            return null;
+        }
+        try {
+            return Path.of(path);
+        } catch (java.nio.file.InvalidPathException invalid) {
+            return null;
+        }
+    }
+
+    private <T> CompletableFuture<T> request(Request request,
+            java.util.function.Supplier<CompletableFuture<T>> localAction, java.util.function.Function<Result, T> decode) {
+        return remoteAdmin == null ? localAction.get() : BoryaCloudAdminSocket.request(remoteAdmin, request)
+                .thenApply(decode).thenApply(java.util.Objects::requireNonNull);
+    }
+
+    private Settings remoteSettings(Result result) {
+        adminRevision = result.revision();
+        return result.settings();
+    }
+
     private void save() {
         if (pending || !remember()) {
             return;
@@ -321,8 +357,10 @@ public final class BoryaApiScreen extends Screen {
             var newKey = key();
             currentProfile().withSecret(newKey);
             pending = true;
-            BoryaCloudAdministration.save(client.getServer(), client.player.getUuid(), baseline,
-                    settings, stage, local, clearKey, newKey).whenComplete((result, error) -> client.execute(() -> {
+            request(new Request(Operation.SAVE, baseline, settings, stage, local, clearKey, newKey, null, null, adminRevision),
+                    () -> BoryaCloudAdministration.save(client.getServer(), client.player.getUuid(), baseline,
+                            settings, stage, local, clearKey, newKey), this::remoteSettings)
+                    .whenComplete((result, error) -> client.execute(() -> {
                         pending = false;
                         if (client.currentScreen == this) {
                             if (error == null) {
@@ -358,8 +396,9 @@ public final class BoryaApiScreen extends Screen {
         }
         pending = true;
         status = label("checking");
-        BoryaCloudAdministration.probe(client.getServer(), client.player.getUuid(), stage, local, query)
-                .whenComplete((result, error) -> client.execute(() -> {
+        request(new Request(Operation.PROBE, null, null, stage, local, false, null, query, null, 0),
+                () -> BoryaCloudAdministration.probe(client.getServer(), client.player.getUuid(), stage, local, query),
+                Result::probe).whenComplete((result, error) -> client.execute(() -> {
                     pending = false;
                     if (client.currentScreen != this) {
                         return;
@@ -422,8 +461,9 @@ public final class BoryaApiScreen extends Screen {
         var language = client.options.language.equals("ru_ru") ? Language.RU : Language.EN;
         pending = true;
         status = label("checking");
-        BoryaCloudAdministration.preview(client.getServer(), client.player.getUuid(), local, language)
-                .whenComplete((result, error) -> client.execute(() -> {
+        request(new Request(Operation.PREVIEW, null, null, null, local, false, null, null, language, 0),
+                () -> BoryaCloudAdministration.preview(client.getServer(), client.player.getUuid(), local, language),
+                Result::audio).whenComplete((result, error) -> client.execute(() -> {
                     pending = false;
                     if (client.currentScreen == this) {
                         if (error == null) {

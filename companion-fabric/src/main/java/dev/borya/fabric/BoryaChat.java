@@ -67,11 +67,18 @@ final class BoryaChat implements AutoCloseable {
 
     private final BoryaCloudConfig config = new BoryaCloudConfig();
     private BoryaCloudConfig.Settings settings;
+    private long configurationRevision = java.util.concurrent.ThreadLocalRandom.current().nextLong();
 
-    private BoryaChat(BoryaWorldState state) {
+    long configurationRevision() { return configurationRevision; }
+
+    private final BoryaCloudAdminSocket administration;
+
+    private BoryaChat(MinecraftServer server, BoryaWorldState state) {
         voice = new BoryaVoice(state, http);
         dialogue = new CompanionDialogue(state::registry, router, Map.of());
         apply(config.load());
+        administration = server.isDedicated() ? BoryaCloudAdminSocket.start(System.getenv("BORYA_CLOUD_ADMIN_SOCKET"),
+                request -> BoryaCloudAdministration.dispatch(server, this, request)) : null;
     }
 
     private void apply(BoryaCloudConfig.Settings updated) {
@@ -130,7 +137,7 @@ final class BoryaChat implements AutoCloseable {
             }
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> BoryaWorldState.get(server)
-                .ifPresent(state -> SERVERS.put(server, new BoryaChat(state))));
+                .ifPresent(state -> SERVERS.put(server, new BoryaChat(server, state))));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             var service = SERVERS.remove(server);
             if (service != null) {
@@ -255,6 +262,7 @@ final class BoryaChat implements AutoCloseable {
         var next = new BoryaCloudConfig.Settings(merged);
         config.save(next);
         apply(next);
+        configurationRevision++;
     }
 
     private BoryaCloudConfig.Profile preserveKey(BoryaCloudConfig.Stage stage, boolean local,
@@ -524,6 +532,9 @@ final class BoryaChat implements AutoCloseable {
 
     @Override
     public void close() {
+        if (administration != null) {
+            administration.close();
+        }
         adminJobs.close();
         ptt.close();
         voice.close();

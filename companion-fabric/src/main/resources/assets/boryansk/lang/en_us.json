@@ -498,5 +498,6 @@
   "screen.boryansk.api.meow_false": "Meows off",
   "screen.boryansk.api.volume": "Volume %s%%",
   "screen.boryansk.api.voice_unavailable": "Select a living companion you own first.",
-  "screen.boryansk.api.voice_stale": "Selection changed. Review these settings before saving."
+  "screen.boryansk.api.voice_stale": "Selection changed. Review these settings before saving.",
+  "screen.boryansk.api.remote_unavailable": "Operator socket unavailable. Check the SSH tunnel."
 }
