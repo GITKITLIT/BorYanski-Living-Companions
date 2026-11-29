@@ -40,9 +40,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -87,18 +85,18 @@ final class BoryaChat implements AutoCloseable {
             var service = SERVERS.get(server);
             if (service != null) {
                 var id = handler.player.getUuid();
-                service.dialogue.cancel(id);
                 service.cloudConsent.remove(id);
                 service.voiceCloudConsent.remove(id);
                 service.voice.cancel(id, false);
+                service.dialogue.cancel(id);
                 service.lastRequest.remove(id);
             }
         });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
             var service = SERVERS.get(player.getServer());
             if (service != null) {
-                service.dialogue.cancel(player.getUuid());
                 service.voice.cancel(player.getUuid(), true);
+                service.dialogue.cancel(player.getUuid());
             }
         });
         ServerMessageEvents.CHAT_MESSAGE.register((message, player, params) -> {
@@ -178,8 +176,8 @@ final class BoryaChat implements AutoCloseable {
             return false;
         }
         lastRequest.put(playerId, now);
-        dialogue.cancel(playerId);
         voice.cancel(playerId, true);
+        dialogue.cancel(playerId);
         var server = player.getServer();
         var world = player.getServerWorld();
         var language = line.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.CYRILLIC)
@@ -193,36 +191,26 @@ final class BoryaChat implements AutoCloseable {
             }
             started = true;
             var turn = handle.orElseThrow();
+            voice.accept(player, companion, turn.id(), now, () -> dialogue.discard(playerId, turn.id()));
             turn.ready().whenComplete((ignored, error) -> server.execute(() -> {
                 var current = server.getPlayerManager().getPlayer(playerId);
                 boolean stillNearby = !nearby || companion.entity().map(binding -> BoryaFabric.loadedBorya(server, binding))
                         .filter(body -> body.getWorld() == world && body.squaredDistanceTo(player) <= RANGE * RANGE)
                         .isPresent();
-                if (current != player || player.getServerWorld() != world || !stillNearby) {
-                    dialogue.discard(playerId, turn.id());
+                if (current != player || player.getServerWorld() != world || !stillNearby
+                        || !voice.current(server, turn.id())) {
+                    voice.cancelTurn(turn.id());
                     return;
                 }
-                dialogue.finish(playerId, turn.id(), (conversation, intent) -> false)
-                        .ifPresent(reply -> {
-                            player.sendMessage(
-                                    Text.translatable("chat.boryansk.reply", speakerLabel(companion), reply.replyLine()),
-                                    false);
-                            voice.speak(player, companion, turn.id(), language, line, reply.replyLine(),
-                                    voiceCloudConsent.contains(playerId));
-                        });
+                dialogue.finish(playerId, turn.id(), (conversation, intent) -> false).ifPresentOrElse(
+                        reply -> voice.reply(server, turn.id(), language, line, reply.replyLine(),
+                                voiceCloudConsent.contains(playerId)), () -> voice.cancelTurn(turn.id()));
             }));
         }
         if (!started) {
             tell(player, "busy");
         }
         return started;
-    }
-
-    private static Text speakerLabel(Companion companion) {
-        String id = companion.id().toString();
-        return Text.literal(companion.name()).append(Text.literal(" · " + id.substring(id.length() - 8))
-                .formatted(Formatting.GRAY)
-                .styled(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Text.literal(id)))));
     }
 
     static LiteralArgumentBuilder<ServerCommandSource> talkCommand() {
@@ -258,7 +246,7 @@ final class BoryaChat implements AutoCloseable {
             service.voiceCloudConsent.add(player.getUuid());
         } else {
             service.voiceCloudConsent.remove(player.getUuid());
-            service.voice.cancel(player.getUuid(), true);
+            service.voice.cancelAudio(player.getUuid());
         }
         player.sendMessage(Text.translatable("voice.boryansk." + (allowed ? "cloud_on" : "cloud_off")), false);
         return 1;

@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.companion.voice.CatVoice;
 import dev.borya.fabric.network.CompanionVoicePackets.Audio;
-import dev.borya.fabric.network.CompanionVoicePackets.Session;
+import dev.borya.fabric.network.CompanionDialoguePackets.Caption;
+import dev.borya.fabric.network.CompanionDialoguePackets.Resolution;
+import dev.borya.fabric.network.CompanionDialoguePackets.Thinking;
 import dev.borya.fabric.network.CompanionVoicePackets.Source;
 import io.netty.buffer.Unpooled;
 import java.util.Optional;
@@ -43,28 +45,34 @@ final class BoryaVoiceTest {
 
     @Test
     void audioCodecKeepsIdentityAndRejectsOversizedOrMismatchedAudio() {
-        var generation = UUID.randomUUID();
         var turn = UUID.randomUUID();
         var companion = UUID.randomUUID();
-        var speech = new Audio(generation, turn, companion, 75, -1, Optional.of(new Source(3, 69, -7)), new byte[]{0, -1, 0, 1});
+        var speech = new Audio(turn, companion, 75, -1, Optional.of(new Source(3, 69, -7)), new byte[]{0, -1, 0, 1});
         var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
         try {
-            var start = new Session(generation);
-            Session.CODEC.encode(buffer, start);
-            assertEquals(start, Session.CODEC.decode(buffer));
+            var thinking = new Thinking(turn, companion, "Боря");
+            Thinking.CODEC.encode(buffer, thinking);
+            assertEquals(thinking, Thinking.CODEC.decode(buffer));
+            var caption = new Caption(turn, companion, "Я рядом.", 710, true);
+            Caption.CODEC.encode(buffer, caption);
+            assertEquals(caption, Caption.CODEC.decode(buffer));
+            var fallback = new Resolution(turn, companion, true);
+            Resolution.CODEC.encode(buffer, fallback);
+            assertEquals(fallback, Resolution.CODEC.decode(buffer));
+            assertFalse(buffer.isReadable());
+            assertThrows(IllegalArgumentException.class, () -> new Caption(turn, companion, "Too late.", 801, true));
             buffer.clear();
             Audio.CODEC.encode(buffer, speech);
             var decoded = Audio.CODEC.decode(buffer);
-            assertEquals(generation, decoded.generation());
             assertEquals(turn, decoded.turn());
             assertEquals(companion, decoded.companion());
             assertEquals(speech.source(), decoded.source());
             assertArrayEquals(speech.pcm(), decoded.pcm());
             assertFalse(buffer.isReadable());
             assertThrows(IllegalArgumentException.class,
-                    () -> new Audio(generation, turn, companion, 75, -1, Optional.empty(), new byte[CatVoice.MAX_BYTES + 2]));
+                    () -> new Audio(turn, companion, 75, -1, Optional.empty(), new byte[CatVoice.MAX_BYTES + 2]));
             assertThrows(IllegalArgumentException.class,
-                    () -> new Audio(generation, turn, companion, 75, 1, Optional.empty(), speech.pcm()));
+                    () -> new Audio(turn, companion, 75, 1, Optional.empty(), speech.pcm()));
         } finally {
             buffer.release();
         }

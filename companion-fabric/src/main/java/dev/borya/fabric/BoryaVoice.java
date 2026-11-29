@@ -6,14 +6,18 @@ import dev.borya.companion.ai.AiProvider.Language;
 import dev.borya.companion.ai.ChatAddress;
 import dev.borya.companion.net.ProviderHttp;
 import dev.borya.companion.voice.CharacterBudget;
+import dev.borya.companion.voice.DialogueTiming;
 import dev.borya.companion.voice.ElevenLabsTtsProvider;
 import dev.borya.companion.voice.PiperTtsProvider;
 import dev.borya.companion.voice.SpeechService;
 import dev.borya.companion.voice.TtsProvider;
 import dev.borya.companion.voice.TtsProvider.Voice;
 import dev.borya.fabric.network.CompanionVoicePackets;
+import dev.borya.fabric.network.CompanionDialoguePackets;
+import dev.borya.fabric.network.CompanionDialoguePackets.Caption;
+import dev.borya.fabric.network.CompanionDialoguePackets.Resolution;
+import dev.borya.fabric.network.CompanionDialoguePackets.Thinking;
 import dev.borya.fabric.network.CompanionVoicePackets.Audio;
-import dev.borya.fabric.network.CompanionVoicePackets.Session;
 import dev.borya.fabric.network.CompanionVoicePackets.Source;
 import java.net.URI;
 import java.time.Duration;
@@ -26,6 +30,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -37,8 +42,9 @@ import org.slf4j.LoggerFactory;
 
 final class BoryaVoice implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(BoryaVoice.class);
+    private static final boolean METRICS = Boolean.getBoolean("borya.voice.metrics");
     private static final long MEOW_PAUSE = Duration.ofSeconds(15).toNanos();
-    private static final long JOB_LIFETIME = Duration.ofSeconds(11).toNanos();
+    private static final long TEXT_LIFETIME = Duration.ofSeconds(32).toNanos();
     private static final long PLAYBACK_LIFETIME = Duration.ofSeconds(9).toNanos();
     private static final Set<String> GREETINGS = Set.of("привет", "здравствуй", "здравствуйте", "hello", "hi", "hey");
     private final BoryaWorldState state;
@@ -50,20 +56,30 @@ final class BoryaVoice implements AutoCloseable {
     private final Map<UUID, Long> lastMeow = new HashMap<>();
 
     private static final class Active {
+        final UUID turn;
         final ServerPlayerEntity player;
         final ServerWorld world;
         final Companion speaker;
         final UUID selection;
-        final UUID generation = UUID.randomUUID();
+        final long acceptedAt;
+        final Runnable discardText;
+        final boolean synchronizedClient;
         CompletableFuture<SpeechService.Utterance> pending;
         long expiresAt;
+        long speechDeadline;
+        boolean textReady;
 
-        Active(ServerPlayerEntity player, Companion speaker, UUID selection, long expiresAt) {
+        Active(UUID turn, ServerPlayerEntity player, Companion speaker, UUID selection, long acceptedAt,
+                Runnable discardText, boolean synchronizedClient) {
+            this.turn = turn;
             this.player = player;
             world = player.getServerWorld();
             this.speaker = speaker;
             this.selection = selection;
-            this.expiresAt = expiresAt;
+            this.acceptedAt = acceptedAt;
+            this.discardText = discardText;
+            this.synchronizedClient = synchronizedClient;
+            expiresAt = acceptedAt + TEXT_LIFETIME;
         }
     }
 
@@ -108,7 +124,9 @@ final class BoryaVoice implements AutoCloseable {
     }
 
     static void register() {
-        PayloadTypeRegistry.playS2C().register(Session.ID, Session.CODEC);
+        PayloadTypeRegistry.playS2C().register(Thinking.ID, Thinking.CODEC);
+        PayloadTypeRegistry.playS2C().register(Caption.ID, Caption.CODEC);
+        PayloadTypeRegistry.playS2C().register(Resolution.ID, Resolution.CODEC);
         PayloadTypeRegistry.playS2C().register(Audio.ID, Audio.CODEC);
     }
 
@@ -116,50 +134,76 @@ final class BoryaVoice implements AutoCloseable {
         return cloudEnabled;
     }
 
-    void speak(ServerPlayerEntity player, Companion companion, UUID turn, Language language, String addressed,
-            String reply, boolean cloudAllowed) {
-        UUID listener = player.getUuid();
-        if (!enabled || playing.containsKey(listener) || !ServerPlayNetworking.canSend(player, Audio.ID)
-                || !ServerPlayNetworking.canSend(player, Session.ID)) {
+    void accept(ServerPlayerEntity player, Companion companion, UUID turn, long now, Runnable discardText) {
+        boolean supported = ServerPlayNetworking.canSend(player, Thinking.ID)
+                && ServerPlayNetworking.canSend(player, Caption.ID)
+                && ServerPlayNetworking.canSend(player, Resolution.ID)
+                && ServerPlayNetworking.canSend(player, Audio.ID);
+        playing.put(turn, new Active(turn, player, companion, selection(player.getUuid()), now, discardText, supported));
+        if (supported) {
+            ServerPlayNetworking.send(player, new Thinking(turn, companion.id(), companion.name()));
+        }
+    }
+
+    boolean current(MinecraftServer server, UUID turn) {
+        var active = playing.get(turn);
+        return active != null && valid(server, active);
+    }
+
+    void reply(MinecraftServer server, UUID turn, Language language, String addressed, String reply, boolean cloudAllowed) {
+        var active = playing.get(turn);
+        if (active == null || !valid(server, active)) {
+            return;
+        }
+        var player = active.player;
+        var companion = active.speaker;
+        if (!active.synchronizedClient) {
+            playing.remove(turn);
+            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), companion.id(), reply), false);
             return;
         }
         var prefs = state.voice(companion.id());
         long now = System.nanoTime();
-        boolean meow = prefs.meow() && prefs.volume() > 0 && eligibleMeow(companion.id(), addressed, now);
         String spoken = normalize(reply);
-        boolean synthesize = prefs.speech() && prefs.volume() > 0 && !voices.isEmpty() && !spoken.isBlank();
-        if (!meow && !synthesize) {
-            return;
+        boolean synthesize = enabled && prefs.speech() && prefs.volume() > 0 && !voices.isEmpty() && !spoken.isBlank();
+        active.textReady = true;
+        active.speechDeadline = now + DialogueTiming.VOICE_TIMEOUT_NS;
+        active.expiresAt = active.speechDeadline + PLAYBACK_LIFETIME;
+        ServerPlayNetworking.send(player, new Caption(turn, companion.id(), reply,
+                synthesize ? DialogueTiming.remainingPauseMillis(active.acceptedAt, now) : 0, synthesize));
+        if (METRICS) {
+            LOGGER.info("Borya dialogue ready turn={} companion={} sinceAcceptedMs={} expectSpeech={}",
+                    turn, companion.id(), TimeUnit.NANOSECONDS.toMillis(now - active.acceptedAt),
+                    synthesize);
         }
-        MinecraftServer server = player.getServer();
-        var active = new Active(player, companion, selection(listener),
-                now + (synthesize ? JOB_LIFETIME : PLAYBACK_LIFETIME));
-        playing.put(listener, active);
-        ServerPlayNetworking.send(player, new Session(active.generation));
-        if (meow) {
+        if (enabled && prefs.meow() && prefs.volume() > 0 && eligibleMeow(companion.id(), addressed, now)) {
             lastMeow.put(companion.id(), now);
             int variant = player.getRandom().nextInt(CompanionVoicePackets.MEOW_VARIANTS);
-            ServerPlayNetworking.send(player, new Audio(active.generation, turn, companion.id(), prefs.volume(),
+            ServerPlayNetworking.send(player, new Audio(turn, companion.id(), prefs.volume(),
                     variant, soundSource(server, player, companion), new byte[0]));
         }
-        if (synthesize) {
-            var settings = new SpeechService.Settings(voices, prefs.volume() / 100d, 32);
-            var future = speech.render(companion.id(), Optional.of(listener), language, spoken, settings, false, cloudAllowed);
-            active.pending = future;
-            future.whenComplete((utterance, failure) -> server.execute(() -> {
-                if (playing.get(listener) != active || !valid(server, listener, active)) {
-                    return;
-                }
-                active.pending = null;
-                active.expiresAt = System.nanoTime() + PLAYBACK_LIFETIME;
-                if (failure == null && utterance.privateListener().equals(Optional.of(listener))
-                        && utterance.companionId().equals(companion.id())) {
-                    utterance.audio().ifPresent(audio -> ServerPlayNetworking.send(player,
-                            new Audio(active.generation, turn, companion.id(), prefs.volume(),
-                                    CompanionVoicePackets.SPEECH, soundSource(server, player, companion), audio.samples())));
-                }
-            }));
+        if (!synthesize) {
+            return;
         }
+        UUID listener = player.getUuid();
+        var settings = new SpeechService.Settings(voices, prefs.volume() / 100d, 32);
+        var future = speech.render(companion.id(), Optional.of(listener), language, spoken, settings, false, cloudAllowed);
+        active.pending = future;
+        future.whenComplete((utterance, failure) -> server.execute(() -> {
+            if (playing.get(turn) != active || active.pending != future || !valid(server, active)) {
+                return;
+            }
+            active.pending = null;
+            if (System.nanoTime() - active.speechDeadline < 0 && failure == null
+                    && utterance.privateListener().equals(Optional.of(listener)) && utterance.companionId().equals(companion.id())
+                    && utterance.audio().isPresent()) {
+                ServerPlayNetworking.send(player, new Audio(turn, companion.id(), prefs.volume(),
+                        CompanionVoicePackets.SPEECH, soundSource(server, player, companion),
+                        utterance.audio().orElseThrow().samples()));
+            } else {
+                resolve(active, true);
+            }
+        }));
     }
 
     private static String normalize(String caption) {
@@ -191,22 +235,24 @@ final class BoryaVoice implements AutoCloseable {
     }
 
     void tick(MinecraftServer server) {
-        var iterator = playing.entrySet().iterator();
+        long now = System.nanoTime();
+        var iterator = playing.values().iterator();
         while (iterator.hasNext()) {
-            var entry = iterator.next();
-            var active = entry.getValue();
-            if (!valid(server, entry.getKey(), active) || System.nanoTime() - active.expiresAt >= 0) {
+            var active = iterator.next();
+            if (!valid(server, active) || now - active.expiresAt >= 0) {
                 iterator.remove();
                 cancel(active, true);
+            } else if (active.pending != null && now - active.speechDeadline >= 0) {
+                stopSpeech(active);
             }
         }
         if (lastMeow.size() > BoryaWorldState.MAX_REGISTERED) {
-            long now = System.nanoTime();
             lastMeow.values().removeIf(played -> now - played >= MEOW_PAUSE);
         }
     }
 
-    private boolean valid(MinecraftServer server, UUID listener, Active active) {
+    private boolean valid(MinecraftServer server, Active active) {
+        UUID listener = active.player.getUuid();
         return server.getPlayerManager().getPlayer(listener) == active.player && active.player.getServerWorld() == active.world
                 && java.util.Objects.equals(active.selection, selection(listener))
                 && state.registry().find(active.speaker.id()).filter(current -> current.lives().status() == Status.ALIVE
@@ -219,36 +265,73 @@ final class BoryaVoice implements AutoCloseable {
     }
 
     void cancel(UUID listener, boolean connected) {
-        var active = playing.remove(listener);
-        if (active != null) {
-            cancel(active, connected);
-        }
-    }
-
-    void changed(UUID companion) {
         var iterator = playing.values().iterator();
         while (iterator.hasNext()) {
             var active = iterator.next();
-            if (active.speaker.id().equals(companion)) {
+            if (active.player.getUuid().equals(listener)) {
                 iterator.remove();
-                cancel(active, true);
+                cancel(active, connected);
             }
         }
     }
 
-    private static void cancel(Active active, boolean connected) {
-        if (active.pending != null) {
-            active.pending.cancel(true);
+    void cancelTurn(UUID turn) {
+        var active = playing.remove(turn);
+        if (active != null) {
+            cancel(active, true);
         }
-        if (connected && ServerPlayNetworking.canSend(active.player, Session.ID)) {
-            ServerPlayNetworking.send(active.player, new Session(UUID.randomUUID()));
+    }
+
+    void cancelAudio(UUID listener) {
+        for (var active : playing.values()) {
+            if (active.textReady && active.player.getUuid().equals(listener)) {
+                stopSpeech(active);
+            }
+        }
+    }
+
+    void changed(UUID companion) {
+        for (var active : playing.values()) {
+            if (active.textReady && active.speaker.id().equals(companion)) {
+                stopSpeech(active);
+            }
+        }
+    }
+
+    private static void stopSpeech(Active active) {
+        cancelSynthesis(active);
+        resolve(active, true);
+    }
+
+    private static void cancelSynthesis(Active active) {
+        var future = active.pending;
+        active.pending = null;
+        if (future != null) {
+            future.cancel(true);
+        }
+    }
+
+    private static void resolve(Active active, boolean fallback) {
+        if (active.synchronizedClient && ServerPlayNetworking.canSend(active.player, Resolution.ID)) {
+            ServerPlayNetworking.send(active.player, new Resolution(active.turn, active.speaker.id(), fallback));
+        }
+    }
+
+    private static void cancel(Active active, boolean connected) {
+        if (connected) {
+            resolve(active, false);
+        }
+        cancelSynthesis(active);
+        if (!active.textReady) {
+            active.discardText.run();
         }
     }
 
     @Override
     public void close() {
-        playing.values().forEach(active -> cancel(active, false));
+        var active = List.copyOf(playing.values());
         playing.clear();
+        active.forEach(turn -> cancel(turn, false));
         speech.close();
     }
 }

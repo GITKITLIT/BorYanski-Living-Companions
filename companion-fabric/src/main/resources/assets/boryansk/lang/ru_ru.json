@@ -1,4 +1,5 @@
 {
+  "chat.boryansk.thinking": "%s думает…",
   "chat.boryansk.reply": "<%s> %s",
   "chat.boryansk.cooldown": "Подождите немного перед следующим сообщением Боре.",
   "chat.boryansk.busy": "Боря сейчас не может ответить.",
