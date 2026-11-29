@@ -24,7 +24,7 @@ public final class CompanionRegistry {
     private final int ownerLimit;
     private final Map<UUID, Entry> companions = new HashMap<>();
     private final Map<UUID, UUID> entityOwners = new HashMap<>();
-    private final Map<UUID, UUID> selections = new HashMap<>();
+    private final Map<UUID, Selection> selections = new HashMap<>();
     private final Map<UUID, Set<UUID>> favorites = new HashMap<>();
     private boolean legacySkillsImported;
 
@@ -257,12 +257,26 @@ public final class CompanionRegistry {
         if (!companions.containsKey(companionId)) {
             return false;
         }
-        selections.put(viewer, companionId);
+        if (!isSelected(viewer, companionId)) {
+            selections.put(viewer, new Selection(companionId, UUID.randomUUID()));
+        }
         return true;
     }
 
+    /** A session can distinguish A → B → A from an unchanged selection of A. */
+    public record Selection(UUID companionId, UUID revision) {}
+
+    public synchronized Optional<Selection> selection(UUID viewer) {
+        return Optional.ofNullable(selections.get(viewer));
+    }
+
     public synchronized Optional<CompanionCard> selected(UUID viewer) {
-        return Optional.ofNullable(companions.get(selections.get(viewer))).map(entry -> entry.card(viewer));
+        return selection(viewer).map(value -> companions.get(value.companionId())).map(entry -> entry.card(viewer));
+    }
+
+    private boolean isSelected(UUID viewer, UUID companionId) {
+        var selected = selections.get(viewer);
+        return selected != null && companionId.equals(selected.companionId());
     }
 
     public enum FavoriteResult { UPDATED, UNCHANGED, MISSING, LIMIT }
@@ -465,7 +479,7 @@ public final class CompanionRegistry {
         if (entry.entity != null) {
             entityOwners.remove(entry.entity.entityId(), companionId);
         }
-        selections.values().removeIf(companionId::equals);
+        selections.values().removeIf(selection -> companionId.equals(selection.companionId()));
         favorites.values().removeIf(marked -> marked.remove(companionId) && marked.isEmpty());
         skills.unregister(companionId);
         companions.remove(companionId);
@@ -475,7 +489,7 @@ public final class CompanionRegistry {
     private void changeOwner(Entry entry, Optional<UUID> newOwner) {
         var previousOwner = entry.skillState().ownerId();
         skills.changeOwner(entry.id, newOwner);
-        previousOwner.ifPresent(previous -> selections.remove(previous, entry.id));
+        previousOwner.filter(previous -> isSelected(previous, entry.id)).ifPresent(selections::remove);
         entry.relationships = entry.relationships.withOffer(Optional.empty());
     }
 
@@ -497,7 +511,9 @@ public final class CompanionRegistry {
 
     public synchronized Snapshot snapshot() {
         var records = companions.values().stream().map(Entry::snapshot).sorted(Comparator.comparing(Companion::id)).toList();
-        return new Snapshot(SNAPSHOT_VERSION, records, selections, legacySkillsImported, favorites);
+        var selectedIds = new HashMap<UUID, UUID>();
+        selections.forEach((viewer, selection) -> selectedIds.put(viewer, selection.companionId()));
+        return new Snapshot(SNAPSHOT_VERSION, records, selectedIds, legacySkillsImported, favorites);
     }
 
     public static CompanionRegistry restore(Map<String, Integer> skillCosts, CompanionLives.Policy defaultLifePolicy,
@@ -508,10 +524,9 @@ public final class CompanionRegistry {
         var registry = new CompanionRegistry(skillCosts, defaultLifePolicy, ownerLimit);
         snapshot.companions().forEach(registry::register);
         snapshot.selections().forEach((viewer, target) -> {
-            if (!registry.companions.containsKey(target)) {
+            if (!registry.select(viewer, target)) {
                 throw new IllegalArgumentException("Selection references an unknown companion: " + target);
             }
-            registry.selections.put(viewer, target);
         });
         snapshot.favorites().forEach((viewer, marked) -> {
             if (marked.size() > MAX_FAVORITES || !registry.companions.keySet().containsAll(marked)) {
@@ -616,7 +631,7 @@ public final class CompanionRegistry {
         private CompanionCard card(UUID viewer) {
             return new CompanionCard(id, name, profile.appearance().symbol(), skillState().ownerId(),
                     Optional.ofNullable(entity).map(Companion.Entity::dimension), lives.status(), lives.displayedLives(),
-                    id.equals(selections.get(viewer)));
+                    isSelected(viewer, id));
         }
 
         private Companion snapshot() {

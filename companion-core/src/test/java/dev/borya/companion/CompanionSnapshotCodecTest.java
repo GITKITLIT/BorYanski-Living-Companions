@@ -2,6 +2,7 @@ package dev.borya.companion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,24 @@ import org.junit.jupiter.api.Test;
 final class CompanionSnapshotCodecTest {
     private static final Map<String, Integer> COSTS = Map.of("combat", 1);
     private static final CompanionLives.Policy LIVES = CompanionLives.Policy.nineLives(200);
+
+    @Test
+    void roundTripToSameNamedTargetChangesSelectionRevisionWithoutChangingSaveFormat() {
+        var registry = new CompanionRegistry(COSTS, LIVES, 16);
+        var owner = UUID.randomUUID();
+        var first = registry.create(UUID.randomUUID(), owner, Optional.of(owner), "Боря");
+        var second = registry.create(UUID.randomUUID(), owner, Optional.of(owner), "Боря");
+        assertTrue(registry.select(owner, first.id()));
+        var initial = registry.selection(owner).orElseThrow();
+        assertTrue(registry.select(owner, first.id()));
+        assertEquals(initial, registry.selection(owner).orElseThrow());
+        assertTrue(registry.select(owner, second.id()));
+        assertTrue(registry.select(owner, first.id()));
+        var returned = registry.selection(owner).orElseThrow();
+        assertEquals(initial.companionId(), returned.companionId());
+        assertNotEquals(initial.revision(), returned.revision());
+        assertEquals(Map.of(owner, first.id()), registry.snapshot().selections());
+    }
 
     @Test
     void restoresBoundAndUnownedCompanionsWithIndependentSkills() {

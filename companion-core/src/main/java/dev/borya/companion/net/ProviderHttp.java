@@ -2,6 +2,7 @@ package dev.borya.companion.net;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -19,8 +20,20 @@ import java.util.concurrent.TimeoutException;
 
 /** Transport for administrator-configured service endpoints. Do not accept addresses from players or models. */
 public final class ProviderHttp implements AutoCloseable {
-    private final HttpClient client = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient client;
+
+    public ProviderHttp() {
+        this(null);
+    }
+
+    public ProviderHttp(ProxySelector proxy) {
+        var builder = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER);
+        if (proxy != null) {
+            builder.proxy(proxy);
+        }
+        client = builder.build();
+    }
 
     public static URI validateEndpoint(URI endpoint) {
         if (endpoint.getHost() == null || endpoint.getRawUserInfo() != null || endpoint.getRawQuery() != null
@@ -54,6 +67,17 @@ public final class ProviderHttp implements AutoCloseable {
         }
         var target = URI.create(endpoint.toASCIIString() + "?output_format=pcm_16000");
         return send(jsonPost(target, body, timeout).header("xi-api-key", apiKey).build(), timeout, maxResponseBytes);
+    }
+
+    public HttpResponse<byte[]> postLocalPcm(URI endpoint, byte[] body, Duration timeout, int maxResponseBytes)
+            throws IOException, InterruptedException {
+        if (!isLoopback(validateEndpoint(endpoint)) || !"http".equals(endpoint.getScheme())) {
+            throw new IllegalArgumentException("Local PCM requires an HTTP loopback endpoint");
+        }
+        var request = HttpRequest.newBuilder(endpoint).timeout(timeout)
+                .header("Content-Type", "application/octet-stream")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+        return send(request, timeout, maxResponseBytes);
     }
 
     private static void validateCredential(String secret) {

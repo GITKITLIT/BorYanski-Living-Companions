@@ -21,6 +21,9 @@ import dev.borya.companion.ai.CompanionDialogue.Conversation;
 import dev.borya.companion.ai.OpenAiCompatibleProvider;
 import dev.borya.companion.ai.OpenAiCompatibleProvider.TokenLimit;
 import dev.borya.companion.net.ProviderHttp;
+import dev.borya.fabric.network.CompanionPttPackets.Finish;
+import dev.borya.fabric.network.CompanionPttPackets.Start;
+import dev.borya.fabric.network.CompanionPttPackets.State;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Comparator;
@@ -36,7 +39,9 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -56,6 +61,7 @@ final class BoryaChat implements AutoCloseable {
     private final AiRouter router = new AiRouter(4, 24, profiles(http));
     private final CompanionDialogue dialogue;
     private final BoryaVoice voice;
+    private final BoryaPtt ptt = new BoryaPtt();
     private final Set<UUID> voiceCloudConsent = new HashSet<>();
     private final Set<UUID> cloudConsent = new HashSet<>();
     private final Map<UUID, Long> lastRequest = new HashMap<>();
@@ -67,10 +73,27 @@ final class BoryaChat implements AutoCloseable {
 
     static void register() {
         BoryaVoice.register();
+        PayloadTypeRegistry.playC2S().register(Start.ID, Start.CODEC);
+        PayloadTypeRegistry.playS2C().register(State.ID, State.CODEC);
+        PayloadTypeRegistry.playC2S().register(Finish.ID, Finish.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Start.ID, (packet, context) -> {
+            var service = SERVERS.get(context.server());
+            if (service != null) {
+                service.ptt.start(context.player(), packet.attempt());
+            }
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Finish.ID, (packet, context) -> {
+            var service = SERVERS.get(context.server());
+            var player = context.player();
+            if (service != null) {
+                service.ptt.finish(player, packet).ifPresent(target -> service.talkTo(player, target, packet.text()));
+            }
+        });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             var service = SERVERS.get(server);
             if (service != null) {
                 service.voice.tick(server);
+                service.ptt.tick(server);
             }
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> BoryaWorldState.get(server)
@@ -90,6 +113,7 @@ final class BoryaChat implements AutoCloseable {
                 service.voice.cancel(id, false);
                 service.dialogue.cancel(id);
                 service.lastRequest.remove(id);
+                service.ptt.cancel(handler.player, false);
             }
         });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
@@ -97,6 +121,7 @@ final class BoryaChat implements AutoCloseable {
             if (service != null) {
                 service.voice.cancel(player.getUuid(), true);
                 service.dialogue.cancel(player.getUuid());
+                service.ptt.cancel(player, true);
             }
         });
         ServerMessageEvents.CHAT_MESSAGE.register((message, player, params) -> {
@@ -322,12 +347,24 @@ final class BoryaChat implements AutoCloseable {
         var chosen = matches.isEmpty() ? cards.stream()
                 .filter(card -> card.companionId().toString().equalsIgnoreCase(request.name())).findFirst()
                 : Optional.of(matches.getFirst());
-        var target = chosen.flatMap(card -> BoryaWorldState.get(context.getSource().getServer())
-                .flatMap(state -> state.registry().find(card.companionId()))).orElse(null);
-        if (target == null || target.lives().status() != Status.ALIVE) {
+        var target = chosen.flatMap(card -> ownedTarget(player, card.companionId())).orElse(null);
+        if (target == null) {
             return tell(player, "no_target");
         }
-        return service.start(player, List.of(target), request.line(), false) ? 1 : 0;
+        return service.talkTo(player, target, request.line());
+    }
+
+    private int talkTo(ServerPlayerEntity player, Companion target, String line) {
+        if (!valid(line)) {
+            return tell(player, "usage");
+        }
+        return start(player, List.of(target), line, false) ? 1 : 0;
+    }
+
+    static Optional<Companion> ownedTarget(ServerPlayerEntity player, UUID target) {
+        return BoryaWorldState.get(player.getServer())
+                .flatMap(state -> BoryaSkillMenu.owned(state.registry(), player.getUuid(), target))
+                .filter(companion -> companion.lives().status() == Status.ALIVE);
     }
 
     private static List<CompanionCard> ownedCards(ServerPlayerEntity player) {

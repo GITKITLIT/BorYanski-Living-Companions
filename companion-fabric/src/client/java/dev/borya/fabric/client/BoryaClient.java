@@ -6,10 +6,12 @@ import dev.borya.fabric.network.CompanionMenuPackets.PublicCatalogReply;
 import dev.borya.fabric.network.CompanionMenuPackets.Reply;
 import dev.borya.fabric.network.CompanionMenuPackets.Request;
 import dev.borya.fabric.network.CompanionProfilePackets;
+import dev.borya.fabric.network.CompanionPttPackets.State;
 import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
 import dev.borya.fabric.network.CompanionWheelPackets.Snapshot;
 import java.util.Optional;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -36,6 +38,13 @@ public final class BoryaClient implements ClientModInitializer {
                 "key.boryansk.wheel", GLFW.GLFW_KEY_G, "key.categories.boryansk"));
         var toggleHud = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.boryansk.hud", GLFW.GLFW_KEY_J, "key.categories.boryansk"));
+        var pushToTalk = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.boryansk.ptt", GLFW.GLFW_KEY_V, "key.categories.boryansk"));
+        var ptt = new BoryaPttClient();
+        ClientPlayNetworking.registerGlobalReceiver(State.ID, (state, context) -> ptt.accept(context.client(), state));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> ptt.disconnected(client, handler)));
+        ClientLifecycleEvents.CLIENT_STOPPING.register(ptt::close);
+        HudRenderCallback.EVENT.register((context, ticks) -> ptt.render(MinecraftClient.getInstance(), context));
         var centerSettings = new BoryaCenterSettings();
         var hudSettings = new BoryaHudSettings();
         var hud = new BoryaHudView(hudSettings);
@@ -65,6 +74,7 @@ public final class BoryaClient implements ClientModInitializer {
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            ptt.tick(client, pushToTalk);
             hud.tick(client);
             var screen = client.currentScreen;
             if (screen != null && screen.getClass().getName().equals(ORIGINAL_SKILLS_SCREEN)

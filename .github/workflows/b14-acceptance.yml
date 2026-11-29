@@ -1,0 +1,96 @@
+name: B14 Linux acceptance
+
+on:
+  push:
+    branches: [codex/b14-stt-ptt]
+    paths:
+      - '.github/workflows/b14-acceptance.yml'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'companion-core/**'
+      - 'companion-fabric/**'
+      - 'scripts/borya-stt-vosk.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the Fabric JAR and run JUnit
+        run: bash gradlew --no-daemon --stacktrace :companion-core:test :companion-fabric:test :companion-fabric:remapJar
+      - name: Record JAR checksum
+        working-directory: companion-fabric/build/libs
+        run: |
+          jar=boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar
+          sha256sum "$jar" | tee "$jar.sha256" "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: boryansk-b14-fabric-1.21.1
+          path: |
+            companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar
+            companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: b14-junit
+          path: |
+            companion-core/build/test-results/test/*.xml
+            companion-fabric/build/test-results/test/*.xml
+
+  offline-recognition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the local model and a Russian WAV
+        run: |
+          fixture="$RUNNER_TEMP/borya-stt"
+          mkdir -p "$fixture"
+          python3 -m venv "$fixture/venv"
+          "$fixture/venv/bin/pip" install 'vosk==0.3.45'
+          curl --fail --silent --show-error --location --max-time 120 \
+            https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$fixture/model.zip"
+          unzip -q "$fixture/model.zip" -d "$fixture"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          espeak-ng -v ru -s 140 -w "$fixture/russian.wav" 'Привет Боря. Как у тебя дела?'
+          ffmpeg -loglevel error -i "$fixture/russian.wav" -ac 1 -ar 16000 -f s16le "$fixture/russian.pcm"
+      - name: Recognize Russian speech with only loopback enabled
+        run: |
+          fixture="$RUNNER_TEMP/borya-stt"
+          sudo unshare --net bash -euo pipefail -s -- "$fixture" "$GITHUB_WORKSPACE" <<'SCRIPT' | tee "$GITHUB_STEP_SUMMARY"
+          fixture="$1"
+          ip link set lo up
+          ip -o link show
+          test "$(ip -o link show | wc -l)" -eq 1
+          "$fixture/venv/bin/python" "$2/scripts/borya-stt-vosk.py" \
+            --model "$fixture/vosk-model-small-ru-0.22" > "$fixture/vosk.log" 2>&1 &
+          recognizer=$!
+          trap 'kill "$recognizer" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl --noproxy '*' --silent --output /dev/null --max-time 1 http://127.0.0.1:5001/; then break; fi
+            if ! kill -0 "$recognizer"; then cat "$fixture/vosk.log"; exit 1; fi
+            sleep 0.25
+          done
+          curl --noproxy '*' --fail --silent --show-error --max-time 6 \
+            -H 'Content-Type: application/octet-stream' --data-binary "@$fixture/russian.pcm" \
+            --output "$fixture/result.txt" --write-out 'Vosk HTTP recognition: %{time_total} seconds\n' \
+            http://127.0.0.1:5001/transcribe
+          cat "$fixture/result.txt"
+          printf '\n'
+          rg -q 'привет|дела' "$fixture/result.txt"
+          SCRIPT
