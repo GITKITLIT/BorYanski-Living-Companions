@@ -201,12 +201,14 @@ final class BoryaVoicePlayback {
         if (client.options.hudHidden) {
             return;
         }
-        int y = context.getScaledWindowHeight() - 77;
+        int y = context.getScaledWindowHeight() / 2 + 15;
         int center = context.getScaledWindowWidth() / 2;
         for (var turn : turns.values()) {
             if (!turn.shown) {
+                int half = client.textRenderer.getWidth(turn.thinking) / 2;
+                context.fill(center - half - 3, y - 2, center + half + 4, y + 10, 0x80000000);
                 context.drawCenteredTextWithShadow(client.textRenderer, turn.thinking, center, y, 0xFFE0E0E0);
-                y -= 11;
+                y += 14;
             }
         }
     }
