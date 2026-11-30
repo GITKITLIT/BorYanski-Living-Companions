@@ -28,6 +28,17 @@ public final class CharacterBudget {
         }
     }
 
+    public record Reservation(String month, int used, int limit) {}
+
+    public static final class LimitException extends IOException {
+        public LimitException() { super("Local provider limit reached"); }
+    }
+
+    public Reservation reservation() throws IOException {
+        YearMonth month = YearMonth.now(clock);
+        return new Reservation(month.toString(), alreadyUsed(month), monthlyLimit);
+    }
+
     public synchronized boolean reserve(int characters) throws IOException {
         if (characters < 1 || characters > monthlyLimit) {
             return false;

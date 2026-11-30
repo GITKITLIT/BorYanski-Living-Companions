@@ -51,7 +51,7 @@ public final class GroqSttProvider implements SttProvider {
         try {
             var response = http.postMultipart(endpoint, key, boundary, request, timeout, 8192);
             if (response.statusCode() != 200) {
-                throw new IOException("STT HTTP " + response.statusCode());
+                throw new ProviderHttp.StatusException(response.statusCode());
             }
             return decode(response.body());
         } finally {

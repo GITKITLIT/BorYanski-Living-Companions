@@ -19,7 +19,7 @@ import java.util.Optional;
 final class BoryaApiProviders {
     private BoryaApiProviders() {}
 
-    static List<AiRouter.Profile> dialogue(ProviderHttp http, StageSettings settings) {
+    static List<AiRouter.Profile> dialogue(ProviderHttp http, StageSettings settings, BoryaProviderMetrics metrics) {
         var providers = new ArrayList<AiRouter.Profile>();
         for (var profile : settings.ordered()) {
             boolean cloud = profile == settings.cloud();
@@ -37,19 +37,20 @@ final class BoryaApiProviders {
                 @Override public Reply complete(Request request) throws Failure, InterruptedException {
                     try {
                         if (!budget.reserve(1)) {
+                            metrics.limit(Stage.LLM, !cloud);
                             throw new Failure(Issue.RATE_LIMITED);
                         }
                     } catch (IOException failure) {
                         throw new Failure(Issue.UNAVAILABLE);
                     }
-                    return adapter.complete(request);
+                    return metrics.dialogue(!cloud, () -> adapter.complete(request));
                 }
             }, 4, profile.ratePerMinute()));
         }
         return List.copyOf(providers);
     }
 
-    static List<Recognizer> recognition(ProviderHttp http, StageSettings settings) {
+    static List<Recognizer> recognition(ProviderHttp http, StageSettings settings, BoryaProviderMetrics metrics) {
         var providers = new ArrayList<Recognizer>();
         for (var profile : settings.ordered()) {
             boolean cloud = profile == settings.cloud();
@@ -61,7 +62,7 @@ final class BoryaApiProviders {
                         profile.language(), profile.timeout())
                     : new VoskSttProvider(http, profile.uri(), profile.timeout());
             providers.add(new Recognizer(provider, cloud, new CallLimit(profile.ratePerMinute()),
-                    new CharacterBudget(BoryaCloudConfig.ledger(Stage.STT, !cloud), profile.monthlyLimit())));
+                    new CharacterBudget(BoryaCloudConfig.ledger(Stage.STT, !cloud), profile.monthlyLimit()), metrics));
         }
         return List.copyOf(providers);
     }
@@ -86,13 +87,15 @@ final class BoryaApiProviders {
         return profile.enabled() && (!cloud || key(profile, true).isPresent());
     }
 
-    record Recognizer(SttProvider provider, boolean cloud, CallLimit rate, CharacterBudget budget) {
+    record Recognizer(SttProvider provider, boolean cloud, CallLimit rate, CharacterBudget budget,
+                      BoryaProviderMetrics metrics) {
         String transcribe(byte[] samples) throws IOException, InterruptedException {
             int seconds = Math.ceilDiv(samples.length, SttProvider.SAMPLE_RATE * 2);
             if (!rate.accept() || !budget.reserve(seconds)) {
-                throw new IOException("STT local limit reached");
+                metrics.limit(Stage.STT, !cloud);
+                throw new CharacterBudget.LimitException();
             }
-            return provider.transcribe(samples);
+            return metrics.observe(Stage.STT, !cloud, () -> provider.transcribe(samples));
         }
     }
 

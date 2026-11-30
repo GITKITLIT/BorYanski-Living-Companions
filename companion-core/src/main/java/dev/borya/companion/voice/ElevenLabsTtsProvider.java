@@ -63,7 +63,7 @@ public final class ElevenLabsTtsProvider implements TtsProvider {
             throw new IllegalArgumentException("Invalid ElevenLabs request");
         }
         if (!budget.reserve(text.codePointCount(0, text.length()))) {
-            throw new IOException("Cloud speech budget exhausted");
+            throw new CharacterBudget.LimitException();
         }
         var envelope = new JsonObject();
         envelope.addProperty("text", text);
@@ -75,7 +75,7 @@ public final class ElevenLabsTtsProvider implements TtsProvider {
         var response = http.postElevenLabs(endpoint, key, envelope.toString().getBytes(StandardCharsets.UTF_8),
                 timeout, CatVoice.SAMPLE_RATE * Short.BYTES * 12);
         if (response.statusCode() != 200) {
-            throw new IOException("ElevenLabs did not return audio");
+            throw new ProviderHttp.StatusException(response.statusCode());
         }
         return new PcmAudio(CatVoice.SAMPLE_RATE, response.body());
     }

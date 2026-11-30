@@ -88,7 +88,7 @@ final class BoryaVoice implements AutoCloseable {
         this.http = http;
     }
 
-    void configure(BoryaCloudConfig.StageSettings settings) {
+    void configure(BoryaCloudConfig.StageSettings settings, BoryaProviderMetrics metrics) {
         var providers = new ArrayList<TtsProvider>();
         var preferred = new ArrayList<Voice>();
         boolean cloudReady = false;
@@ -109,10 +109,11 @@ final class BoryaVoice implements AutoCloseable {
                 @Override public dev.borya.companion.ai.AiProvider.Scope scope() { return adapter.scope(); }
                 @Override public dev.borya.companion.voice.PcmAudio synthesize(Voice voice, String text)
                         throws java.io.IOException, InterruptedException {
-                    if (!rate.accept() || !cloud && !budget.reserve(text.length())) {
-                        throw new java.io.IOException("TTS limit reached");
+                    if (!rate.accept() || !cloud && !budget.reserve(text.codePointCount(0, text.length()))) {
+                        metrics.limit(BoryaCloudConfig.Stage.TTS, !cloud);
+                        throw new CharacterBudget.LimitException();
                     }
-                    return adapter.synthesize(voice, text);
+                    return metrics.observe(BoryaCloudConfig.Stage.TTS, !cloud, () -> adapter.synthesize(voice, text));
                 }
             });
             preferred.add(new Voice(adapter.id(), cloud ? profile.voice() : profile.model(),

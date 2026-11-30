@@ -44,7 +44,7 @@ public final class VoskSttProvider implements SttProvider {
         }
         var response = http.postLocalPcm(endpoint, pcm, timeout, MAX_RESPONSE_BYTES);
         if (response.statusCode() != 200) {
-            throw new IOException("Local recognizer returned HTTP " + response.statusCode());
+            throw new ProviderHttp.StatusException(response.statusCode());
         }
         String text = new String(response.body(), StandardCharsets.UTF_8).strip();
         if (text.length() > MAX_TEXT_LENGTH || text.codePoints().anyMatch(Character::isISOControl)) {

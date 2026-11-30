@@ -499,5 +499,20 @@
   "screen.boryansk.api.volume": "Volume %s%%",
   "screen.boryansk.api.voice_unavailable": "Select a living companion you own first.",
   "screen.boryansk.api.voice_stale": "Selection changed. Review these settings before saving.",
-  "screen.boryansk.api.remote_unavailable": "Operator socket unavailable. Check the SSH tunnel."
+  "screen.boryansk.api.remote_unavailable": "Operator socket unavailable. Check the SSH tunnel.",
+  "screen.boryansk.api.usage": "Usage",
+  "screen.boryansk.api.usage_summary": "%s UTC: %s / %s %s reserved",
+  "screen.boryansk.api.usage_none": "No requests since the last configuration update",
+  "screen.boryansk.api.usage_http": "Last request: HTTP %s · %s ms",
+  "screen.boryansk.api.usage_tokens": "Last request: %s ms · tokens in %s, out %s",
+  "screen.boryansk.api.usage_last": "Last request: %s · %s ms",
+  "screen.boryansk.api.unit_STT": "sec",
+  "screen.boryansk.api.unit_LLM": "requests",
+  "screen.boryansk.api.unit_TTS": "characters",
+  "screen.boryansk.api.outcome_OK": "OK",
+  "screen.boryansk.api.outcome_TIMEOUT": "Timeout",
+  "screen.boryansk.api.outcome_IO_OR_RESPONSE": "Connection or response error",
+  "screen.boryansk.api.outcome_INVALID_RESPONSE": "Invalid response",
+  "screen.boryansk.api.outcome_CANCELLED": "Cancelled",
+  "screen.boryansk.api.outcome_LIMIT": "Local limit reached"
 }

@@ -29,8 +29,15 @@ import net.minecraft.server.MinecraftServer;
 
 /** Same-process administration for the integrated host. There is no configuration packet or key readback. */
 public final class BoryaCloudAdministration {
-    public enum Catalog { MODELS, VOICES, QUOTA }
-    public record Probe(int status, long milliseconds, List<String> ids, long used, long limit) {}
+    public enum Catalog { MODELS, VOICES, QUOTA, USAGE }
+    public record LastRequest(String outcome, long milliseconds, int httpStatus, String issue, long input, long output) {}
+
+    public record Probe(int status, long milliseconds, List<String> ids, long used, long limit,
+                        CharacterBudget.Reservation reserved, LastRequest last) {
+        Probe(int status, long milliseconds, List<String> ids, long used, long limit) {
+            this(status, milliseconds, ids, used, limit, null, null);
+        }
+    }
 
     private BoryaCloudAdministration() {}
 
@@ -61,7 +68,22 @@ public final class BoryaCloudAdministration {
 
     private static CompletableFuture<Probe> probeFrom(BoryaChat service, Stage stage, boolean local, Catalog query) {
         var profile = service.savedProfile(stage, local);
+        if (query == Catalog.USAGE) {
+            var metrics = service.lastProviderCall(stage, local);
+            var budget = new CharacterBudget(BoryaCloudConfig.ledger(stage, local), profile.monthlyLimit());
+            return service.adminJob(profile, ignored -> new Probe(0, 0, List.of(), -1, -1, budget.reservation(), last(metrics)));
+        }
         return service.adminJob(profile, transport -> request(transport, profile, !local, query));
+    }
+
+    private static LastRequest last(BoryaProviderMetrics.Observation observation) {
+        if (observation == null) {
+            return null;
+        }
+        var tokens = observation.tokens();
+        return new LastRequest(observation.outcome().name(), observation.milliseconds(), observation.status(),
+                observation.issue() == null ? "" : observation.issue().name(),
+                tokens == null ? -1 : tokens.inputTokens(), tokens == null ? -1 : tokens.outputTokens());
     }
 
     public static CompletableFuture<PcmAudio> preview(MinecraftServer server, UUID actor, boolean local, Language language) {
@@ -121,6 +143,7 @@ public final class BoryaCloudAdministration {
                 }
                 yield profile.uri().resolve("../models");
             }
+            case USAGE -> throw new IllegalArgumentException("Usage uses the server ledger");
             case VOICES, QUOTA -> {
                 if (!eleven) {
                     throw new IllegalArgumentException("No catalog for this provider");

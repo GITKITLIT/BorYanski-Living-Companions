@@ -22,6 +22,17 @@ import java.util.concurrent.TimeoutException;
 public final class ProviderHttp implements AutoCloseable {
     private final HttpClient client;
 
+    public static final class StatusException extends IOException {
+        private final int status;
+
+        public StatusException(int status) {
+            super("Provider HTTP " + status);
+            this.status = status;
+        }
+
+        public int status() { return status; }
+    }
+
     public ProviderHttp() {
         this(null);
     }

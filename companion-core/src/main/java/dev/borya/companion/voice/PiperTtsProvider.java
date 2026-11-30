@@ -55,7 +55,7 @@ public final class PiperTtsProvider implements TtsProvider {
         var response = http.post(endpoint, Optional.empty(), payload.toString().getBytes(StandardCharsets.UTF_8),
                 timeout, PcmAudio.MAX_WAVE_BYTES);
         if (response.statusCode() != 200) {
-            throw new IOException("Piper did not return audio");
+            throw new ProviderHttp.StatusException(response.statusCode());
         }
         return PcmAudio.decodeWave(response.body());
     }

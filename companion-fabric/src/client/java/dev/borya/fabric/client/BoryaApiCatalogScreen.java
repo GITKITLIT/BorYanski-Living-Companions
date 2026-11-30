@@ -18,7 +18,7 @@ final class BoryaApiCatalogScreen extends Screen {
     @Override
     protected void init() {
         int x = width / 2 - 92;
-        for (var catalog : Catalog.values()) {
+        for (var catalog : java.util.List.of(Catalog.MODELS, Catalog.VOICES, Catalog.QUOTA)) {
             addDrawableChild(ButtonWidget.builder(label("query_" + catalog), button -> {
                 client.setScreen(parent);
                 parent.probe(catalog);

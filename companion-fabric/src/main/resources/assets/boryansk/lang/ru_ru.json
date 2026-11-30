@@ -499,5 +499,20 @@
   "screen.boryansk.api.volume": "Громкость %s%%",
   "screen.boryansk.api.voice_unavailable": "Выберите своего живого Борю.",
   "screen.boryansk.api.voice_stale": "Выбор изменился. Проверьте настройки перед сохранением.",
-  "screen.boryansk.api.remote_unavailable": "Сокет администратора недоступен. Проверьте SSH-туннель."
+  "screen.boryansk.api.remote_unavailable": "Сокет администратора недоступен. Проверьте SSH-туннель.",
+  "screen.boryansk.api.usage": "Расход",
+  "screen.boryansk.api.usage_summary": "%s UTC: резерв %s / %s %s",
+  "screen.boryansk.api.usage_none": "После обновления настроек запросов ещё не было",
+  "screen.boryansk.api.usage_http": "Последний запрос: HTTP %s · %s мс",
+  "screen.boryansk.api.usage_tokens": "Последний запрос: %s мс · токены вход %s, выход %s",
+  "screen.boryansk.api.usage_last": "Последний запрос: %s · %s мс",
+  "screen.boryansk.api.unit_STT": "сек.",
+  "screen.boryansk.api.unit_LLM": "запр.",
+  "screen.boryansk.api.unit_TTS": "симв.",
+  "screen.boryansk.api.outcome_OK": "Успешно",
+  "screen.boryansk.api.outcome_TIMEOUT": "Тайм-аут",
+  "screen.boryansk.api.outcome_IO_OR_RESPONSE": "Ошибка связи или ответа",
+  "screen.boryansk.api.outcome_INVALID_RESPONSE": "Некорректный ответ",
+  "screen.boryansk.api.outcome_CANCELLED": "Отменён",
+  "screen.boryansk.api.outcome_LIMIT": "Достигнут локальный лимит"
 }

@@ -68,6 +68,7 @@ final class BoryaChat implements AutoCloseable {
 
     private final BoryaCloudConfig config = new BoryaCloudConfig();
     private BoryaCloudConfig.Settings settings;
+    private BoryaProviderMetrics metrics;
     private long configurationRevision = java.util.concurrent.ThreadLocalRandom.current().nextLong();
 
     long configurationRevision() { return configurationRevision; }
@@ -84,9 +85,10 @@ final class BoryaChat implements AutoCloseable {
 
     private void apply(BoryaCloudConfig.Settings updated) {
         settings = updated;
-        router.configure(BoryaApiProviders.dialogue(http, updated.stages().get(BoryaCloudConfig.Stage.LLM)));
-        ptt.configure(BoryaApiProviders.recognition(http, updated.stages().get(BoryaCloudConfig.Stage.STT)));
-        voice.configure(updated.stages().get(BoryaCloudConfig.Stage.TTS));
+        metrics = new BoryaProviderMetrics();
+        router.configure(BoryaApiProviders.dialogue(http, updated.stages().get(BoryaCloudConfig.Stage.LLM), metrics));
+        ptt.configure(BoryaApiProviders.recognition(http, updated.stages().get(BoryaCloudConfig.Stage.STT), metrics));
+        voice.configure(updated.stages().get(BoryaCloudConfig.Stage.TTS), metrics);
     }
 
     static void register() {
@@ -244,6 +246,10 @@ final class BoryaChat implements AutoCloseable {
 
     BoryaCloudConfig.Settings publicSettings() {
         return settings.publicView();
+    }
+
+    BoryaProviderMetrics.Observation lastProviderCall(BoryaCloudConfig.Stage stage, boolean local) {
+        return metrics.last(stage, local);
     }
 
     BoryaCloudConfig.Profile savedProfile(BoryaCloudConfig.Stage stage, boolean local) {
