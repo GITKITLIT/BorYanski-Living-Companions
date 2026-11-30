@@ -190,7 +190,7 @@ public final class BoryaApiScreen extends Screen {
             });
             if (stage == Stage.LLM) {
                 button(label(profile.completionTokens() ? "completion_tokens" : "legacy_tokens"),
-                        x + 8, fieldsY + 2, boxWidth / 2 - 12, () -> change(() -> {
+                        x + boxWidth / 2 + 6, fieldsY + 2, boxWidth / 2 - 14, () -> change(() -> {
                             var old = currentProfile();
                             setProfile(new Profile(old.provider(), old.endpoint(), old.model(), old.voice(), old.language(),
                                     old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), !old.completionTokens(), "", old.enabled()));
