@@ -244,7 +244,7 @@ class KaggleQALabTests(unittest.TestCase):
         self.assertIsNotNone(StubBehavior)
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp)
-            (troot / "gradle.properties").write_text("mod_version=0.2.0-alpha.3-integrated.1\n", encoding="utf-8")
+            (troot / "gradle.properties").write_text("borya_version=0.2.0-alpha.3-integrated.1\n", encoding="utf-8")
             old_dir = troot / "releases" / "0.2.0-alpha.3"
             new_dir = troot / "releases" / "0.2.0-alpha.3-integrated.1"
             old_dir.mkdir(parents=True)

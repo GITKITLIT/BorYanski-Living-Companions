@@ -46,12 +46,12 @@ DEFAULT_REPO_URL = "https://github.com/GITKITLIT/BorYanski-Living-Companions.git
 
 
 def detect_mod_version(repo_root: Path) -> str:
-    """Read mod_version from gradle.properties if present."""
+    """Read borya_version (or mod_version) from gradle.properties if present."""
     props = Path(repo_root) / "gradle.properties"
     if not props.is_file():
         return ""
     for line in props.read_text(encoding="utf-8", errors="ignore").splitlines():
-        m = re.match(r"^\s*mod_version\s*=\s*(.+?)\s*$", line)
+        m = re.match(r"^\s*(?:borya_version|mod_version)\s*=\s*(.+?)\s*$", line)
         if m:
             return m.group(1).strip()
     return ""
@@ -1129,7 +1129,41 @@ class QALab:
         time.sleep(0.1)
         self.press_key("Return")
 
-    def screenshot(self, name: str, *, instance: str | None = None, verify_non_blank: bool = True) -> tuple[Path, ImageStats]:
+    def _raise_window(self, wid: int) -> None:
+        if os.name != "posix":
+            return
+        try:
+            x11 = ctypes.CDLL(ctypes.util.find_library("X11"))
+            dpy, window, integer, ulong = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong
+            for name, res, args in (
+                ("XOpenDisplay", dpy, [ctypes.c_char_p]),
+                ("XCloseDisplay", integer, [dpy]),
+                ("XRaiseWindow", integer, [dpy, window]),
+                ("XSetInputFocus", integer, [dpy, window, integer, ulong]),
+                ("XSync", integer, [dpy, integer]),
+            ):
+                fn = getattr(x11, name)
+                fn.restype, fn.argtypes = res, args
+            conn = x11.XOpenDisplay(self.config.display.encode())
+            if conn:
+                try:
+                    x11.XRaiseWindow(conn, wid)
+                    x11.XSetInputFocus(conn, wid, 2, 0)
+                    x11.XSync(conn, 0)
+                    time.sleep(0.15)
+                finally:
+                    x11.XCloseDisplay(conn)
+        except Exception:
+            pass
+
+    def screenshot(
+        self,
+        name: str,
+        *,
+        instance: str | None = None,
+        profile_name: str = "qa-client-1",
+        verify_non_blank: bool = True,
+    ) -> tuple[Path, ImageStats]:
         out = self.run_dir / "screenshots" / (name if name.endswith(".png") else f"{name}.png")
         out.parent.mkdir(parents=True, exist_ok=True)
         captured = False
@@ -1150,7 +1184,9 @@ class QALab:
                 raise RuntimeError("Headless screenshot requires Linux Xvfb + ffmpeg/imagemagick or MCPFabric")
             env = self._child_env(software_gl=True)
             if shutil.which("ffmpeg"):
-                ax, ay, w, h = self._window_geometry()
+                wid = self._find_minecraft_window(profile_name)
+                self._raise_window(wid)
+                ax, ay, w, h = self._window_geometry(wid)
                 subprocess.run(
                     [
                         "ffmpeg",
@@ -1178,12 +1214,14 @@ class QALab:
             raise RuntimeError(f"Captured frame failed non-blank usability check: {stats.to_dict()}")
         return out, stats
 
-    def record_video(self, name: str, *, duration_sec: int = 6, fps: int = 12) -> Path:
+    def record_video(self, name: str, *, duration_sec: int = 6, fps: int = 12, profile_name: str = "qa-client-1") -> Path:
         if os.name != "posix" or not shutil.which("ffmpeg"):
             raise RuntimeError("Video recording requires Linux Xvfb + ffmpeg")
         out = self.run_dir / "videos" / (name if name.endswith(".mp4") else f"{name}.mp4")
         out.parent.mkdir(parents=True, exist_ok=True)
-        ax, ay, w, h = self._window_geometry()
+        wid = self._find_minecraft_window(profile_name)
+        self._raise_window(wid)
+        ax, ay, w, h = self._window_geometry(wid)
         subprocess.run(
             [
                 "ffmpeg",
@@ -1271,9 +1309,21 @@ class QALab:
         wrapper = self.repo_root / ("gradlew.bat" if os.name == "nt" else "gradlew")
         if not wrapper.is_file():
             return False, "Gradle wrapper missing"
+        if os.name == "posix":
+            try:
+                wrapper.chmod(wrapper.stat().st_mode | 0o111)
+            except OSError:
+                pass
         log_file = self.run_dir / "logs" / log_name
         with log_file.open("w", encoding="utf-8") as out:
-            proc = subprocess.run([str(wrapper), "--no-daemon", *args, "--console=plain"], cwd=self.repo_root, stdout=out, stderr=subprocess.STDOUT, text=True)
+            proc = subprocess.run(
+                [str(wrapper), "--no-daemon", *args, "--console=plain"],
+                cwd=self.repo_root,
+                env=self._child_env(software_gl=False),
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
         return proc.returncode == 0, str(log_file)
 
     def _client_ready(self) -> bool:
@@ -1439,16 +1489,27 @@ class QALab:
             cli2 = self.install_mod("qa-client-2", is_server=False, mcp_port=25603, stub_suite=self._stubs)
             self.start_client(cli2, username="BoryaQA2", join_server="127.0.0.1:25578", enable_admin_socket=False)
         line = self.wait_for_log_pattern(srv_dir, r"BoryaQA2.*joined the game", timeout_sec=120)
+        probe_token = f"BORYA_QA_DUAL_READY_{secrets.token_hex(3)}"
+        self.run_command(f"say {probe_token}", server_profile="qa-offline-server")
+        self.wait_for_log_pattern(cli2, probe_token, timeout_sec=60)
         self.run_command("execute as BoryaQA1 run boryan list", server_profile="qa-offline-server")
         self.run_command("execute as BoryaQA2 run boryan list", server_profile="qa-offline-server")
         self.run_command("tick query", server_profile="qa-offline-server")
-        time.sleep(1.5)
+        time.sleep(2.5)
+        artifacts: list[str] = []
+        if os.name == "posix":
+            shot1, _ = self.screenshot("dual_client1", profile_name="qa-client-1")
+            shot2, _ = self.screenshot("dual_client2", profile_name="qa-client-2")
+            self.show_screenshot(shot1, "Dual Client 1 (BoryaQA1)")
+            self.show_screenshot(shot2, "Dual Client 2 (BoryaQA2)")
+            artifacts = [str(shot1), str(shot2)]
         logs_summary = self.collect_logs()
         return ScenarioResult(
             id="dual_client_loopback",
             status="PASS",
             summary=f"Simultaneous BoryaQA1 + BoryaQA2 connected on 127.0.0.1:25578; tick={logs_summary.get('tick_metrics', {}).get('qa-offline-server', {})}.",
             details={"joined_line": line, "tick": logs_summary.get("tick_metrics", {}), "processes": logs_summary.get("processes", {})},
+            artifacts=artifacts,
         )
 
     def run_scenario(self, selection: str | None = None) -> list[ScenarioResult]:
