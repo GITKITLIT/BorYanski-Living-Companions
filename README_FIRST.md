@@ -563,3 +563,7 @@ https://github.com/openai/skills
 - Проведён P1-аудит безопасности и устойчивости: закрыта подмена через невидимые/bidi-символы Unicode (`Companion`, `CompanionIds`), добавлено квотированное FIFO-вытеснение в `BoryaCommandConfirmation`, разэкранирование `\"` в `suggestionPrefix` и удаление сырых UUID из сообщений исключений.
 - Проведён P2-разбор совместимости с `origin/feature/night-cloud-api` (`f6e2956`) и базой B14 для `feature/night-b04-ui-skills`: подготовлен [INTEGRATION.ID.md](INTEGRATION.ID.md), обновлены [COMMANDS.md](COMMANDS.md) и [docs/COMPANION_ID_CONTRACT.md](docs/COMPANION_ID_CONTRACT.md).
 - Собрана отдельная проверочная версия [0.2.0-alpha.3-id.1](releases/0.2.0-alpha.3-id.1/README.md) (`1c9cd0f2af55c6b33c8219561f3c9ccbc8776f00147313bea72c2b66c44c0b0c`): `:companion-core:test` **73/73**, `:companion-fabric:test` **45/45** (**118/118**), `:companion-fabric:compileClientJava` и `:tooling-smoke:compileJava` пройдены. Живая проверка клиента/LAN Minecraft (`P0`) отмечена как `BLOCKED` в headless-среде. Подробности: [HANDOFF.ID.md](HANDOFF.ID.md) · [NIGHT_REPORT.ID.md](NIGHT_REPORT.ID.md).
+
+### Cloud First 3 — 30 ноября 2026
+
+В `feature/night-cloud-api` подключён финальный контракт ID из `feature/night-companion-id` @ `08b4da3`. Сборка `6fd5e41` различает одноимённых Борь в F8, PTT, чате и командах. Два клиента проверили английский и русский GUI, чужой ID и отмену, а сервер сохранил мигрированный реестр v2. [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md) · [Игровые кадры](docs/evidence/cloud-first/#постоянные-id-в-cloud-3)
