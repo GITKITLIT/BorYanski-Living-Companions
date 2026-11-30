@@ -185,6 +185,33 @@ class QALab:
         (self.run_dir / "metrics" / "environment.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
         return rep
 
+    def _java_bin(self) -> str:
+        jdk_bin = self.work_root / "jdk-21" / "bin" / ("java.exe" if os.name == "nt" else "java")
+        if jdk_bin.is_file():
+            return str(jdk_bin)
+        return "java"
+
+    def _ensure_java21_linux(self) -> None:
+        if os.name != "posix":
+            return
+        rep = check_environment(self.work_root, check_network=False)
+        java_detail = rep.tools.get("java")
+        if java_detail and java_detail.present and '"21.' in java_detail.detail:
+            return
+        jdk_dir = self.work_root / "jdk-21"
+        jdk_bin = jdk_dir / "bin" / "java"
+        if not jdk_bin.is_file() and self.config.allow_internet:
+            # Official Eclipse Temurin Adoptium API for Java 21 Linux x64 JRE/JDK
+            url = "https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jdk/hotspot/normal/eclipse"
+            tgz = self.work_root / "temurin-21.tar.gz"
+            subprocess.run(["curl", "-fsSL", "-L", url, "-o", str(tgz)], check=True)
+            jdk_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["tar", "-xzf", str(tgz), "-C", str(jdk_dir), "--strip-components=1"], check=True)
+            tgz.unlink(missing_ok=True)
+        if jdk_bin.is_file():
+            os.environ["JAVA_HOME"] = str(jdk_dir)
+            os.environ["PATH"] = f"{jdk_dir / 'bin'}:{os.environ.get('PATH', '')}"
+
     def setup_environment(self, *, install_system_packages: bool = False) -> dict[str, Any]:
         """Verify/optionally install Linux packages (OpenJDK 21, Xvfb, Mesa, ffmpeg, x11-utils, pulseaudio)."""
         rep = self.audit_environment()
@@ -201,13 +228,12 @@ class QALab:
                 )
                 if not rep["tools"].get(tool, {}).get("present", False)
             ]
-            packages = list(dict.fromkeys(missing + ["libgl1-mesa-dri", "libxtst6", "libxi6", "libxrender1", "pulseaudio"]))
-            if not rep["tools"].get("java", {}).get("present", False):
-                packages.append("openjdk-21-jdk")
+            packages = list(dict.fromkeys(missing + ["libgl1-mesa-dri", "libxtst6", "libxi6", "libxrender1", "pulseaudio", "curl"]))
             if packages:
                 prefix = ["sudo"] if os.geteuid() != 0 and shutil.which("sudo") else []
                 subprocess.run([*prefix, "apt-get", "update", "-qq"], check=True)
                 subprocess.run([*prefix, "apt-get", "install", "-y", "-qq", *packages], check=True)
+            self._ensure_java21_linux()
             rep = self.audit_environment()
         return rep
 
@@ -291,15 +317,29 @@ class QALab:
 
     def prepare_runtime(self, *, fetch_assets: bool = True, install_mcp_server: bool = False) -> Path:
         """Bootstrap pinned Minecraft 1.21.1 + Fabric 0.20.1 + Fabric API + MCPFabric JAR using scripts/fetch-runtime.py."""
-        fetcher = self.repo_root / "scripts" / "fetch-runtime.py"
+        qa_root = Path(__file__).resolve().parents[3]
+        fetcher = qa_root / "scripts" / "fetch-runtime.py"
+        if not fetcher.is_file():
+            fetcher = self.repo_root / "scripts" / "fetch-runtime.py"
         if not fetcher.is_file():
             raise FileNotFoundError(f"Missing runtime bootstrapper: {fetcher}")
-        # Re-use fetch-runtime logic targeting portable runtime_dir if not repo .borya-lab.
-        target_runtime = self.repo_root / ".borya-lab" / "runtime"
+
+        shared_runtime = self.work_root / "shared_runtime"
+        shared_runtime.mkdir(parents=True, exist_ok=True)
+        for target_base in {qa_root, self.repo_root}:
+            lab_dir = target_base / ".borya-lab"
+            lab_dir.mkdir(parents=True, exist_ok=True)
+            rt_link = lab_dir / "runtime"
+            if not rt_link.exists():
+                try:
+                    rt_link.symlink_to(shared_runtime, target_is_directory=True)
+                except OSError:
+                    pass
+
         cmd = [sys.executable, str(fetcher)]
         if fetch_assets:
             cmd.append("--assets")
-        subprocess.run(cmd, cwd=self.repo_root, check=True)
+        subprocess.run(cmd, cwd=fetcher.parents[1], check=True)
         if install_mcp_server and self.config.use_mcpfabric and shutil.which("npm"):
             mcp_prefix = self.work_root / "mcp"
             mcp_prefix.mkdir(parents=True, exist_ok=True)
@@ -315,7 +355,18 @@ class QALab:
                 ],
                 check=True,
             )
-        return target_runtime
+        return shared_runtime if (shared_runtime / "client-launch.json").is_file() else (fetcher.parents[1] / ".borya-lab" / "runtime")
+
+    def _resolve_runtime_dir(self) -> Path:
+        candidates = [
+            self.work_root / "shared_runtime",
+            self.repo_root / ".borya-lab" / "runtime",
+            Path(__file__).resolve().parents[3] / ".borya-lab" / "runtime",
+        ]
+        for candidate in candidates:
+            if (candidate / "client-launch.json").is_file() or (candidate / "fabric-server.jar").is_file():
+                return candidate
+        return self.repo_root / ".borya-lab" / "runtime"
 
     def install_mod(
         self,
@@ -342,7 +393,7 @@ class QALab:
         shutil.copy2(jar, mods_dir / jar.name)
 
         # Link or copy Fabric API + optional MCPFabric bridge from prepared runtime.
-        runtime_mods = self.repo_root / ".borya-lab" / "runtime" / "mods"
+        runtime_mods = self._resolve_runtime_dir() / "mods"
         for dep_name in (f"fabric-api-{FABRIC_API_VERSION}.jar", f"mcpfabric-{MCPFABRIC_VERSION}+{MINECRAFT_VERSION}.jar"):
             dep = runtime_mods / dep_name
             if dep.is_file():
@@ -570,17 +621,18 @@ class QALab:
             self._stubs.start(0)
         return self._stubs
 
-    def start_server(self, profile_dir: Path, *, java_bin: str = "java") -> subprocess.Popen[bytes]:
+    def start_server(self, profile_dir: Path, *, java_bin: str | None = None) -> subprocess.Popen[bytes]:
+        java_exe = java_bin or self._java_bin()
         eula = profile_dir / "eula.txt"
         if not eula.is_file() or "eula=true" not in eula.read_text(encoding="utf-8", errors="ignore"):
             raise ComplianceError("Dedicated test server requires explicit accept_minecraft_eula=True")
-        server_jar = self.repo_root / ".borya-lab" / "runtime" / "fabric-server.jar"
+        server_jar = self._resolve_runtime_dir() / "fabric-server.jar"
         if not server_jar.is_file():
             raise FileNotFoundError(f"Missing fabric-server.jar: {server_jar}. Run prepare_runtime() first.")
         log = (self.run_dir / "logs" / f"{profile_dir.name}.stdout.log").open("wb")
         self._log_handles.append(log)
         proc = subprocess.Popen(
-            [java_bin, "-Xmx1700m", f"-Duser.home={self.discovery_dir}", "-jar", str(server_jar), "nogui"],
+            [java_exe, "-Xmx1700m", f"-Duser.home={self.discovery_dir}", "-jar", str(server_jar), "nogui"],
             cwd=profile_dir,
             stdin=subprocess.PIPE,
             stdout=log,
@@ -596,14 +648,15 @@ class QALab:
         *,
         username: str = "BoryaQA1",
         join_server: str | None = None,
-        java_bin: str = "java",
+        java_bin: str | None = None,
     ) -> subprocess.Popen[bytes]:
-        runtime = self.repo_root / ".borya-lab" / "runtime"
+        java_exe = java_bin or self._java_bin()
+        runtime = self._resolve_runtime_dir()
         meta = json.loads((runtime / "client-launch.json").read_text(encoding="utf-8"))
         classpath = os.pathsep.join(str(runtime / p) for p in meta["libraries"])
         w, h = self.config.width_height
         cmd = [
-            java_bin,
+            java_exe,
             "-Xmx2048m",
             "-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true",
             f"-Duser.home={self.discovery_dir}",
@@ -659,6 +712,20 @@ class QALab:
                 old.kill()
                 old.wait()
         return self.start_client(profile_dir, username=username, join_server=join_server)
+
+    def wait_for_log_pattern(self, profile_dir: Path, pattern: str, timeout_sec: int = 120) -> str:
+        regex = re.compile(pattern)
+        log_path = profile_dir / "logs" / "latest.log"
+        stdout_path = self.run_dir / "logs" / f"{profile_dir.name}.stdout.log"
+        deadline = time.monotonic() + timeout_sec
+        while time.monotonic() < deadline:
+            for candidate in (log_path, stdout_path):
+                if candidate.is_file():
+                    for line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        if regex.search(line):
+                            return line
+            time.sleep(0.5)
+        raise TimeoutError(f"Pattern {pattern!r} not observed in {profile_dir.name} logs within {timeout_sec}s")
 
     def wait_for_server_ready(self, profile_dir: Path, timeout_sec: int = 120) -> float:
         t0 = time.monotonic()
