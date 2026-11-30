@@ -13,6 +13,8 @@ from tools.qa.kaggle import (
     ComplianceError,
     QALab,
     QALabConfig,
+    ScenarioResult,
+    StubBehavior,
     analyze_png,
     build_frame_strip_png,
     check_environment,
@@ -237,6 +239,8 @@ class KaggleQALabTests(unittest.TestCase):
         self.assertIn("cloud_voice_ptt", ids)
         self.assertIn("gui_matrix", ids)
         self.assertIn("multiplayer_perf", ids)
+        self.assertIsNotNone(ScenarioResult)
+        self.assertIsNotNone(StubBehavior)
         env = check_environment()
         self.assertGreaterEqual(env.cpu_count, 1)
 

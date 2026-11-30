@@ -560,6 +560,8 @@ class QALab:
                 f"guiScale:{eff_scale}",
                 f"overrideWidth:{w}",
                 f"overrideHeight:{h}",
+                "fullscreen:false",
+                "narrator:0",
                 "onboardAccessibility:false",
                 "tutorialStep:none",
                 "pauseOnLostFocus:false",
@@ -597,23 +599,45 @@ class QALab:
         info: dict[str, str] = {"status": "unavailable"}
         if os.name != "posix" or not shutil.which("pactl"):
             return info
-        subprocess.run(["pulseaudio", "--check"], check=False)
-        subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], check=False)
+        try:
+            self.xdg_dir.chmod(0o700)
+        except OSError:
+            pass
+        env = self._child_env(software_gl=False)
+        subprocess.run(["pulseaudio", "--check"], env=env, check=False)
+        subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1"], env=env, check=False, capture_output=True)
         time.sleep(0.4)
         subprocess.run(
             ["pactl", "load-module", "module-null-sink", "sink_name=borya_virtual_sink", "sink_properties=device.description=BoryaVirtualSpeaker"],
+            env=env,
             check=False,
             capture_output=True,
         )
         subprocess.run(
             ["pactl", "load-module", "module-remap-source", "master=borya_virtual_sink.monitor", "source_name=borya_virtual_mic", "source_properties=device.description=BoryaVirtualMic"],
+            env=env,
             check=False,
             capture_output=True,
         )
+        subprocess.run(["pactl", "set-default-source", "borya_virtual_mic"], env=env, check=False, capture_output=True)
         self._pulse_started = True
         wav_path = self.run_dir / "artifacts" / "synthetic_input_16k.wav"
         generate_synthetic_wav(wav_path)
         return {"status": "ready", "sink": "borya_virtual_sink", "source": "borya_virtual_mic", "wav": str(wav_path)}
+
+    def play_virtual_mic(self, wav_path: Path | None = None) -> None:
+        """Play synthetic 16 kHz WAV into the virtual sink so borya_virtual_mic receives non-silent speech input."""
+        if os.name != "posix" or not shutil.which("paplay"):
+            return
+        src = wav_path or (self.run_dir / "artifacts" / "synthetic_input_16k.wav")
+        if not src.is_file():
+            generate_synthetic_wav(src)
+        subprocess.Popen(
+            ["paplay", "--device=borya_virtual_sink", str(src)],
+            env=self._child_env(software_gl=False),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     def start_stubs(self, behavior: StubBehavior | None = None) -> CloudStubSuite:
         if self._stubs is None:

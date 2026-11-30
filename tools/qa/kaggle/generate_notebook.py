@@ -95,6 +95,9 @@ if not PREBUILT_JAR_PATH and not BUILD_FROM_SOURCE:
 
 if str(QA_DIR) not in sys.path:
     sys.path.insert(0, str(QA_DIR))
+for _mod_name in list(sys.modules):
+    if _mod_name == "tools.qa.kaggle" or _mod_name.startswith("tools.qa.kaggle."):
+        del sys.modules[_mod_name]
 
 from tools.qa.kaggle import QALab, QALabConfig, ScenarioResult, StubBehavior, list_scenarios
 
@@ -169,6 +172,8 @@ if CLIENT_COUNT >= 1 and ACCEPT_MINECRAFT_EULA:
             time.sleep(3.0)
             lab.run_command(f"op {uname}", server_profile="qa-offline-server")
             lab.run_command(f"execute as {uname} run boryan list", server_profile="qa-offline-server")
+            lab.run_command(f"execute as {uname} run boryan chat-cloud on", server_profile="qa-offline-server")
+            lab.run_command(f"execute as {uname} run boryan voice-cloud on", server_profile="qa-offline-server")
             lab.run_command("tick query", server_profile="qa-offline-server")
 
             shot_world, st_world = lab.screenshot("01_world_spawn")
@@ -190,11 +195,12 @@ if CLIENT_COUNT >= 1 and ACCEPT_MINECRAFT_EULA:
             lab.press_key("Escape")
             time.sleep(0.6)
 
-            # Toggle HUD (J) and hold PTT (V)
+            # Toggle HUD (J) and hold PTT (V) while feeding synthetic WAV into virtual mic
             lab.press_key("j")
             time.sleep(0.5)
+            lab.play_virtual_mic()
             lab.hold_key("v", duration_ms=1400)
-            time.sleep(0.5)
+            time.sleep(0.8)
             shot_ptt, _ = lab.screenshot("04_hud_and_ptt")
             lab.show_screenshot(shot_ptt, "04 HUD (J) & Push-to-Talk (V)")
 
