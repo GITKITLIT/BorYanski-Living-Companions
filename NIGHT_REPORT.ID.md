@@ -1,68 +1,45 @@
-# NIGHT_REPORT.ID — Отчёт по задаче `COMPANION-ID`
+# NIGHT_REPORT.ID — Отчёт по задачам `COMPANION-ID` и `ID-VERIFICATION`
 
 **Дата**: 2026-11-30  
 **Ветка**: `feature/night-companion-id`  
 **Базовая ветка и SHA**: `codex/b14-stt-ptt` (`30d131508ff1cc4ba969105fcb5715edd5851125`)  
+**Проверочная версия релиза**: `0.2.0-alpha.3-id.1`  
 
 ---
 
-## 1. Резюме выполненной работы
+## 1. Итоги приёмки (`ID-VERIFICATION`)
 
-Система постоянных пользовательских модовых ID для **BorYanski: Living Companions** доведена от ядра до полного покрытия команд, подтверждений, сетевых пакетов, клиентских экранов `K`/`M`/профиля/колеса/HUD/PTT/чата и локализации (`ru_ru`, `en_us`) строго на базе B14 (без смешения с отстающим `main`, без изменений чужих веток).
+### P0 — Живая игровая проверка Minecraft 1.21.1
+- **Статус**: **BLOCKED (не выполнялась в headless-среде)**.
+- **Фактические причины**: в рабочей копии отсутствуют установленный `.borya-lab/runtime/`, MCPFabric (`node_modules/mcpfabric-mcp-server`) и инструменты автоматизации окон Windows/X11; установка дополнительных программ, принятие Mojang EULA без явного действия пользователя, обход авторизации и вмешательство в пользовательские лаунчеры/сохранения запрещены. Сценарий полной ручной/стендовой приёмки вынесен в [NEXT_PROMPT.ID.md](NEXT_PROMPT.ID.md).
 
----
+### P1 — Ревью, безопасность и устойчивость
+Проведён построчный аудит `CompanionIds`, `Companion`, `CompanionRegistry`, `CompanionSkillRegistry`, `CompanionSnapshotCodec`, `BoryaWorldState`, `BoryaCompanionIds`, `BoryaCommandConfirmation`, всех команд (`BoryaCommands`, `Recall`, `Release`, `Remove`, `Transfer`, `Voice`, `Chat`), сетевых пакетов и клиентских экранов:
+1. **Защита от невидимых Unicode/bidi-подмен**: `CompanionIds.collapse` и `Companion.normalizeName` теперь блокируют при создании/переименовании и очищают при разрешении невидимые форматные и bidi-символы (`\u200B`, `\u200C`, `\uFEFF`, `\u202E`, `\u00AD`, `\u2060`–`\u206F` и др.), сохраняя `\u200D` ZWJ и `\uFE0F` для составных эмодзи. Повреждённые снимки с такими символами отвергаются при `CompanionIds.restore`.
+2. **Устойчивость токенов подтверждения**: `BoryaCommandConfirmation` переведён на `LinkedHashMap` с квотой `MAX_PENDING_PER_ACTOR = 64` и поштучным FIFO-вытеснением вместо глобального `pending.clear()`, чтобы флуд одного игрока не сбрасывал валидные токены других игроков.
+3. **Разэкранирование префикса в автодополнении**: `BoryaCompanionIds.suggestionPrefix` корректно разэкранирует `\"` и `\\` для имён с кавычками (`"Кот \"Плут\"1"`).
+4. **Нулевая утечка UUID в динамических сообщениях и исключениях**: убрана конкатенация внутренних `UUID` из `IllegalArgumentException` в `CompanionRegistry` и `CompanionSkillRegistry` и из метрики отмены в `BoryaVoicePlayback`. Динамический аудит и grep подтвердили 0 утечек UUID в чате, подсказках, пакетах, `COMMANDS.md`, `en_us.json` и `ru_ru.json`.
 
-## 2. Реализованная архитектура
+### P2 — Подготовка интеграции с параллельными ветками
+- Загружена и проинспектирована ветка `origin/feature/night-cloud-api` (до `f6e2956` с `0.2.0-alpha.3-cloud.1`/`cloud.2`): выявлены **0 конфликтов** в `companion-core` и **12 пересечений** в `companion-fabric` / документации, включая необходимость добавить `modId` в новые `CompanionVoiceSettingsPackets.Reply` и `BoryaApiVoiceSettingsScreen`.
+- Подтверждено отсутствие `feature/night-b04-ui-skills` на удалённом `origin`; подготовлен детальный план совместимости по общим файлам B14.
+- Всё сведено в [INTEGRATION.ID.md](INTEGRATION.ID.md).
 
-### Ядро (`companion-core`)
-- **`CompanionIds`**:
-  - Формат: `<полное исходное имя><глобальный счётчик>` (`Botya1`, `Мурка2`, `Борянский хан3`).
-  - Нормализация и сопоставление `resolve(...)`: Unicode NFC, регистронезависимость (`Locale.ROOT`), схлопывание пробелов, отбраковка сырых UUID и коротких хвостов.
-  - Защита от коллизии склейки: проверка конфликта ключа против активных и списанных (`retired`) ID с монотонным пропуском до свободного номера.
-  - Жёсткая валидация снимка `restore(...)`: отклонение отстающего `lastIssued`, дубликатов, пустых/отсутствующих ID, управляющих символов, ведущих нулей, пробела перед номером, пересечений с `retired`, `base > 64`.
-- **`CompanionRegistry`, `CompanionCard`, `CompanionSnapshotCodec`**:
-  - `SNAPSHOT_VERSION = 2` (сохранена совместимость чтения v1 с `ids = null` или отсутствующим полем).
-  - Однократная детерминированная миграция v1 → v2 в порядке UUID с флагом `idsMigrated()`.
-  - Сохранена архитектура B14 (`Map<UUID, Selection>` с `Selection.revision`), корректно перенесены тесты `CompanionRegistryTest` и `CompanionIdsTest`.
-  - Поиск в `list(...)` фильтрует записи до построения `CompanionCard` по `name` и `modId`, не индексируя UUID.
-
-### Команды, права и безопасность подтверждений (`companion-fabric`)
-- **`BoryaCompanionIds`**:
-  - Централизованный резолвер/форматтер (`formatForCommand`, `unwrapInput`, `resolve`, `displayId`, `requireModId`, `playerName`, `suggestOwned`, `suggestVisible`, `suggestAll`, `suggestCandidates`).
-- **`BoryaCommandConfirmation`**:
-  - Замена UUID-токенов подтверждения и видимых `offerId` на криптостойкие одноразовые 16-символьные Base62-токены (`SecureRandom`), с константным сравнением (`MessageDigest.isEqual`) и привязкой к `(actor, networkHandler session, Operation, companionId, expectedPayload, TTL)`.
-  - При смене сессии (перезаходе) или истечении TTL (600 тиков по умолчанию) токен отзывается. При использовании accept/decline в передаче парный токен инвалидируется.
-- **Командный слой**:
-  - `BoryaCommands`, `BoryaRecallCommand`, `BoryaReleaseCommand`, `BoryaRemoveCommand`, `BoryaTransferCommands`, `BoryaVoiceCommands`, `BoryaChat`: удалены все `UuidArgumentType`, добавлена поддержка закавыченных и незакавыченных ID с пробелами и кириллицей, исправлен вывод владельца через `playerName` без показа player UUID.
-
-### Сеть, GUI, HUD, чат и локализация
-- Пакеты `CompanionMenuPackets.Card`, `CompanionHudPackets.Card`, `CompanionProfilePackets.ProfileView`, `CompanionPttPackets.Target`, `CompanionDialoguePackets.Thinking` дополнены полем `modId`.
-- `CompanionDialoguePackets.speakerLabel` и `caption` полностью избавлены от 8-символьного хвоста UUID и `HoverEvent` с полным UUID — отображается `modId` (`Имя · Боря1`).
-- **`BoryaDisplayId`**: удалены режим `UUID` и метод `shortUuid(UUID)`; по умолчанию включён `MOD_ID` (`BoryaHudSettings.DEFAULT`), старые клиентские конфиги `displayId=UUID` безопасно переходят на `MOD_ID`.
-- Экраны и виджеты `BoryaHudView`, `BoryaSkillsScreen`, `BoryaProfileScreen`, `BoryaWheelScreen`, `BoryaPttClient`, `BoryaPttReview`, `BoryaVoicePlayback` переведены на `modId` и лишены логики отрисовки/урезания UUID.
-- `en_us.json` и `ru_ru.json`: удалены `screen.boryansk.hud.display_id.uuid` и любые упоминания UUID в подсказках, чате и ошибках.
+### P3 — Документация и проверочный релиз `0.2.0-alpha.3-id.1`
+- Полностью обновлён [COMMANDS.md](COMMANDS.md): удалены устаревшие инструкции с `<UUID>`, добавлены примеры постоянных модовых ID (`Botya1`, `Мурка2`, `"Борянский хан3"`) и одноразовых токенов подтверждения.
+- Обновлены [docs/COMPANION_ID_CONTRACT.md](docs/COMPANION_ID_CONTRACT.md), [HANDOFF.ID.md](HANDOFF.ID.md), [NEXT_PROMPT.ID.md](NEXT_PROMPT.ID.md), [README_FIRST.md](README_FIRST.md).
+- Собрана отдельная проверочная версия `0.2.0-alpha.3-id.1` в [releases/0.2.0-alpha.3-id.1/](releases/0.2.0-alpha.3-id.1/README.md) (оригинальный `mcfriend.jar` и приватные данные не включены).
 
 ---
 
-## 3. Проверенные результаты и аудит
+## 2. Проверенные результаты сборки и тестов (`--rerun-tasks`)
 
-| Проверка | Команда / инструмент | Результат |
+| Проверка | Команда / источник | Результат |
 |---|---|---|
-| Тесты ядра (`:companion-core:test`) | `./gradlew :companion-core:build` | **72 / 72 passed**, 0 skipped, 0 failed |
-| Тесты Fabric (`:companion-fabric:test`) | `./gradlew :companion-fabric:build` | **43 / 43 passed**, 0 skipped, 0 failed |
-| Компиляция клиента Fabric | `./gradlew :companion-fabric:compileClientJava` | **PASS** (включая `BoryaDisplayId`, экраны `K`/`M`/профиля/колеса, PTT/голос) |
-| Компиляция `tooling-smoke` | `./gradlew :tooling-smoke:compileJava` | **PASS** |
-| Релизный JAR | `./gradlew :companion-fabric:remapJar` | **PASS**, `boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar` (`617457` Б), SHA-256 `9E3B2BE5F718DD684ECE48D6A29E7C11BDCBA0A3FFBF7F60A47C97FD19A78918` |
-| Проверка содержимого JAR | `jar tf` | Присутствуют `companion-core-0.2.0-alpha.3-b14-ptt.jar`, `BoryaCompanionIds.class`, `fabric.mod.json`; отсутствуют `net/donila/`, `tooling-smoke`, `mcfriend` |
-| Аудит утечек UUID | `git grep` по `src/main`, `src/client`, `lang/*.json` | **0 совпадений** `UuidArgumentType`, `shortUuid`, `shortId`, `display_id.uuid`, `BoryaDisplayId.UUID`, слова `UUID` в локализациях; все `.toString()`/`.substring()` строго внутренние |
-| Интерактивный клиент / мультиплеер Minecraft | — | **BLOCKED / не запускался** в автоматической headless-сессии; передано в `NEXT_PROMPT.ID.md` |
-
----
-
-## 4. Детальная разбивка тестовых наборов
-
-- `CompanionIdsTest`: 25 тестов (генерация, кириллица/пробелы/эмодзи, NFD/NFC `И\u0306`↔`Й`, коллизии склейки, 400 потоков параллельного создания, сбой при создании без пропуска счётчика, неизменность при переименовании/смерти/возрождении/передаче/отпускании/рестарте, усыновлённые дети, миграция v1→v2, отклонение повреждённых снимков, масштаб 5000 компаньонов, отсутствие UUID-срезов).
-- `CompanionRegistryTest`, `CompanionSnapshotCodecTest`, и др. в ядре: 47 тестов.
-- `BoryaCommandConfirmationTest`: 4 теста (формат Base62 CSPRNG не-UUID токена, привязка к игроку/сессии/операции/компаньону, откат тиков и истечение TTL, взаимная изоляция accept/decline и консоли).
-- `BoryaCommandsAndIdsTest`: 5 тестов (инспекция зарегистрированного `CommandDispatcher` `/boryan` на 0 `UuidArgumentType` и 0 параметров `uuid`, парсинг `"Борянский хан3"` и `Botya1`, подсказки Brigadier, миграция/аварийный рестарт `BoryaWorldState` NBT, списание ID при удалении, `playerName` без UUID).
-- `BoryaSkillMenuTest` (19), `BoryaProfileMenuTest` (2), `BoryaHudTest` (3), `BoryaVoiceTest` (3), `BoryaRemovalTest` (2), `BoryaRevivalPlanTest` (2), `BoryaLegacySkillsTest` (2), `CommandTranslationsTest` (1).
+| Тесты ядра (`:companion-core:test`) | `./gradlew :companion-core:build --rerun-tasks` | **73 / 73 passed**, 0 skipped, 0 failed (`CompanionIdsTest` 26, `CompanionRegistryTest` 13, `CompanionWorldRulesTest` 7, `CompanionSkillRegistryTest` 6, `CompanionSnapshotCodecTest` 5, `AiServicesTest` 5, `DialogueTimingTest` 3, `ChatAddressTest` 2, `ElevenLabsTtsProviderTest` 2, `SpeechServiceTest` 2, `VoskSttProviderTest` 2) |
+| Тесты Fabric (`:companion-fabric:test`) | `./gradlew :companion-fabric:build --rerun-tasks` | **45 / 45 passed**, 0 skipped, 0 failed (`BoryaSkillMenuTest` 19, `BoryaCommandsAndIdsTest` 6, `BoryaCommandConfirmationTest` 5, `BoryaHudTest` 3, `BoryaVoiceTest` 3, `BoryaLegacySkillsTest` 2, `BoryaProfileMenuTest` 2, `BoryaRemovalTest` 2, `BoryaRevivalPlanTest` 2, `CommandTranslationsTest` 1) |
+| Клиент и `tooling-smoke` | `:companion-fabric:compileClientJava`, `:tooling-smoke:compileJava` | **PASS** |
+| Релизный JAR `0.2.0-alpha.3-id.1` | `:companion-fabric:remapJar` | **PASS**, `618147` Б, SHA-256 `1c9cd0f2af55c6b33c8219561f3c9ccbc8776f00147313bea72c2b66c44c0b0c` |
+| Проверка содержимого JAR | `jar tf` | Содержит `META-INF/jars/companion-core-0.2.0-alpha.3-id.1.jar`, `BoryaCompanionIds.class`, `fabric.mod.json`; исключены `net/donila/`, `tooling-smoke`, `mcfriend` |
+| Аудит утечек UUID | `git grep` + динамические тесты | **0 совпадений** `UuidArgumentType`, `shortUuid`, `shortId`, `display_id.uuid`, `BoryaDisplayId.UUID`, `uuid`/`UUID` в `lang/*.json`, `<UUID>` в `COMMANDS.md` |
+| Живой клиент/сервер Minecraft (P0) | — | **BLOCKED** (см. раздел P0 выше и [NEXT_PROMPT.ID.md](NEXT_PROMPT.ID.md)) |
