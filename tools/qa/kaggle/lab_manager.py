@@ -913,13 +913,26 @@ class QALab:
         self.press_key(key)
         time.sleep(wait_sec)
         shot, stats = self.screenshot(name)
-        changed = compare_pngs(base, shot).changed_pixel_ratio if base and base.is_file() else 1.0
+        changed = 1.0
+        if base and base.is_file():
+            try:
+                base_stats = analyze_png(base)
+                if (base_stats.width, base_stats.height) == (stats.width, stats.height):
+                    changed = compare_pngs(base, shot).changed_pixel_ratio
+            except Exception:
+                changed = 1.0
         if changed < 0.02:
             time.sleep(1.0)
             self.press_key(key)
             time.sleep(wait_sec)
             shot, stats = self.screenshot(name)
-            changed = compare_pngs(base, shot).changed_pixel_ratio if base and base.is_file() else 1.0
+            if base and base.is_file():
+                try:
+                    base_stats = analyze_png(base)
+                    if (base_stats.width, base_stats.height) == (stats.width, stats.height):
+                        changed = compare_pngs(base, shot).changed_pixel_ratio
+                except Exception:
+                    changed = 1.0
         if close_after:
             self.press_key("Escape")
             time.sleep(0.6)
@@ -974,15 +987,28 @@ class QALab:
         )
         return snapshots
 
-    def _find_minecraft_window(self) -> int:
+    def _find_minecraft_window(self, profile_name: str = "qa-client-1") -> int:
         env = self._child_env(software_gl=True)
         out = subprocess.check_output(["xwininfo", "-root", "-tree"], env=env, text=True, timeout=5)
+        wids: list[int] = []
         for line in out.splitlines():
             if re.search(r'"Minecraft\*?\s*1\.21\.1', line):
                 m = re.search(r"0x[0-9a-fA-F]+", line)
                 if m:
-                    return int(m.group(0), 16)
-        raise RuntimeError("No viewable Minecraft 1.21.1 window found on display " + self.config.display)
+                    wids.append(int(m.group(0), 16))
+        if not wids:
+            raise RuntimeError("No viewable Minecraft 1.21.1 window found on display " + self.config.display)
+        proc = self._processes.get(f"client:{profile_name}")
+        if proc is not None and len(wids) > 1 and shutil.which("xprop"):
+            for wid in wids:
+                try:
+                    prop = subprocess.check_output(["xprop", "-id", hex(wid), "_NET_WM_PID"], env=env, text=True, timeout=3)
+                    pm = re.search(r"=\s*(\d+)", prop)
+                    if pm and int(pm.group(1)) == proc.pid:
+                        return wid
+                except Exception:
+                    pass
+        return wids[0]
 
     def _window_geometry(self, wid: int | None = None) -> tuple[int, int, int, int]:
         def_w, def_h = self._capture_size
