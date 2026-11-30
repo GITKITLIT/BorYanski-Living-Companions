@@ -11,8 +11,8 @@
   5. Следующий коммит — документация, handoff и отчёт (этот срез).
 - **Контракт интеграции**: [docs/COMPANION_ID_CONTRACT.md](docs/COMPANION_ID_CONTRACT.md)
 - **Собранный JAR для проверки**: `companion-fabric/build/libs/boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar`
-  - Размер: `617533` байт
-  - SHA-256: `E0527A4B8A55364C702D78D9CADC85CE5B9636EC9D13E13802B21772C98F0F14`
+  - Размер: `617457` байт
+  - SHA-256: `9E3B2BE5F718DD684ECE48D6A29E7C11BDCBA0A3FFBF7F60A47C97FD19A78918`
   - Проверен состав (`jar tf`): содержит `META-INF/jars/companion-core-0.2.0-alpha.3-b14-ptt.jar`, `dev/borya/fabric/BoryaCompanionIds.class`, `fabric.mod.json`; не содержит `net/donila/`, `tooling-smoke` или `mcfriend`.
 
 ---

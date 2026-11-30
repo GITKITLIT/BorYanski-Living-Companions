@@ -52,7 +52,7 @@
 | Тесты Fabric (`:companion-fabric:test`) | `./gradlew :companion-fabric:build` | **43 / 43 passed**, 0 skipped, 0 failed |
 | Компиляция клиента Fabric | `./gradlew :companion-fabric:compileClientJava` | **PASS** (включая `BoryaDisplayId`, экраны `K`/`M`/профиля/колеса, PTT/голос) |
 | Компиляция `tooling-smoke` | `./gradlew :tooling-smoke:compileJava` | **PASS** |
-| Релизный JAR | `./gradlew :companion-fabric:remapJar` | **PASS**, `boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar` (`617533` Б), SHA-256 `E0527A4B8A55364C702D78D9CADC85CE5B9636EC9D13E13802B21772C98F0F14` |
+| Релизный JAR | `./gradlew :companion-fabric:remapJar` | **PASS**, `boryansk-living-companions-0.2.0-alpha.3-b14-ptt.jar` (`617457` Б), SHA-256 `9E3B2BE5F718DD684ECE48D6A29E7C11BDCBA0A3FFBF7F60A47C97FD19A78918` |
 | Проверка содержимого JAR | `jar tf` | Присутствуют `companion-core-0.2.0-alpha.3-b14-ptt.jar`, `BoryaCompanionIds.class`, `fabric.mod.json`; отсутствуют `net/donila/`, `tooling-smoke`, `mcfriend` |
 | Аудит утечек UUID | `git grep` по `src/main`, `src/client`, `lang/*.json` | **0 совпадений** `UuidArgumentType`, `shortUuid`, `shortId`, `display_id.uuid`, `BoryaDisplayId.UUID`, слова `UUID` в локализациях; все `.toString()`/`.substring()` строго внутренние |
 | Интерактивный клиент / мультиплеер Minecraft | — | **BLOCKED / не запускался** в автоматической headless-сессии; передано в `NEXT_PROMPT.ID.md` |
