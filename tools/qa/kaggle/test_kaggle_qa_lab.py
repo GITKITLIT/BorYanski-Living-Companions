@@ -20,6 +20,7 @@ from tools.qa.kaggle import (
     check_environment,
     check_terms_compliance,
     compare_pngs,
+    detect_release_jar,
     generate_synthetic_wav,
     list_scenarios,
 )
@@ -241,6 +242,18 @@ class KaggleQALabTests(unittest.TestCase):
         self.assertIn("multiplayer_perf", ids)
         self.assertIsNotNone(ScenarioResult)
         self.assertIsNotNone(StubBehavior)
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            (troot / "gradle.properties").write_text("mod_version=0.2.0-alpha.3-integrated.1\n", encoding="utf-8")
+            old_dir = troot / "releases" / "0.2.0-alpha.3"
+            new_dir = troot / "releases" / "0.2.0-alpha.3-integrated.1"
+            old_dir.mkdir(parents=True)
+            new_dir.mkdir(parents=True)
+            old_jar = old_dir / "boryansk-living-companions-0.2.0-alpha.3.jar"
+            new_jar = new_dir / "boryansk-living-companions-0.2.0-alpha.3-integrated.1.jar"
+            new_jar.write_bytes(b"new")
+            old_jar.write_bytes(b"old")
+            self.assertEqual(new_jar, detect_release_jar(troot))
         env = check_environment()
         self.assertGreaterEqual(env.cpu_count, 1)
 

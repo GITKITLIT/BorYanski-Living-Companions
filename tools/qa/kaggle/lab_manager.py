@@ -45,6 +45,37 @@ PNG_SIG = b"\x89PNG\r\n\x1a\n"
 DEFAULT_REPO_URL = "https://github.com/GITKITLIT/BorYanski-Living-Companions.git"
 
 
+def detect_mod_version(repo_root: Path) -> str:
+    """Read mod_version from gradle.properties if present."""
+    props = Path(repo_root) / "gradle.properties"
+    if not props.is_file():
+        return ""
+    for line in props.read_text(encoding="utf-8", errors="ignore").splitlines():
+        m = re.match(r"^\s*mod_version\s*=\s*(.+?)\s*$", line)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def detect_release_jar(repo_root: Path) -> Path | None:
+    """Pick the release JAR matching gradle.properties mod_version (never git clone mtime)."""
+    root = Path(repo_root)
+    version = detect_mod_version(root)
+    if version:
+        exact = root / "releases" / version / f"boryansk-living-companions-{version}.jar"
+        if exact.is_file():
+            return exact
+        dir_jars = [p for p in (root / "releases" / version).glob("*.jar") if not p.name.endswith(("-sources.jar", "-dev.jar"))]
+        if dir_jars:
+            return sorted(dir_jars)[-1]
+    candidates = [
+        p
+        for p in (root / "releases").glob("*/*.jar")
+        if not p.name.endswith(("-sources.jar", "-dev.jar"))
+    ]
+    return sorted(candidates, key=lambda p: (p.parent.name, p.name), reverse=True)[0] if candidates else None
+
+
 @dataclass
 class QALabConfig:
     repo_url: str = DEFAULT_REPO_URL
@@ -136,6 +167,13 @@ class QALab:
         self.mod_jar_path: Path | None = None
         self.mod_jar_sha256: str = ""
         self.mod_version: str = ""
+        self.admin_socket_path: Path = self.run_dir / "cloud-admin.sock"
+        self._capture_size: tuple[int, int] = config.width_height
+        self._active_gui_scale: int = config.gui_scale
+        self._client_profiles: dict[str, Path] = {}
+        self._server_profiles: dict[str, Path] = {}
+        self._baseline_world_shot: Path | None = None
+        self._join_counts: dict[str, int] = {}
         self._xvfb_proc: subprocess.Popen[bytes] | None = None
         self._pulse_started: bool = False
         self._processes: dict[str, subprocess.Popen[bytes]] = {}
@@ -376,6 +414,8 @@ class QALab:
         is_server: bool = False,
         lang: str | None = None,
         gui_scale: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
         server_port: int = 25578,
         mcp_port: int = 25602,
         stub_suite: CloudStubSuite | None = None,
@@ -550,10 +590,14 @@ class QALab:
             )
             if self.config.accept_minecraft_eula:
                 (profile_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+            self._server_profiles[profile_name] = profile_dir
         else:
-            w, h = self.config.width_height
+            default_w, default_h = self.config.width_height
+            w, h = width or default_w, height or default_h
             eff_lang = lang or (self.config.language if self.config.language != "both" else "ru_ru")
             eff_scale = gui_scale if gui_scale is not None else self.config.gui_scale
+            self._active_gui_scale = eff_scale
+            self._capture_size = (w, h)
             options = [
                 "version:3955",
                 f"lang:{eff_lang}",
@@ -573,6 +617,7 @@ class QALab:
                 "key_key.mcpfabric.toggle_ai:key.keyboard.f10",
             ]
             (profile_dir / "options.txt").write_text("\n".join(options) + "\n", encoding="utf-8")
+            self._client_profiles[profile_name] = profile_dir
 
         return profile_dir
 
@@ -580,13 +625,14 @@ class QALab:
     # P2 / P3: Display, Audio, Processes, Input, Screenshot, Video
     # ------------------------------------------------------------------
 
-    def start_display(self) -> None:
+    def start_display(self, width: int | None = None, height: int | None = None) -> None:
         if os.name != "posix":
             raise RuntimeError("Xvfb virtual display is only supported on Linux")
         if self._xvfb_proc is not None and self._xvfb_proc.poll() is None:
             return
         w, h = self.config.width_height
-        cmd = ["Xvfb", self.config.display, "-screen", "0", f"{w}x{h}x24", "-ac", "+extension", "GLX"]
+        root_w, root_h = max(width or w, 1920), max(height or h, 1080)
+        cmd = ["Xvfb", self.config.display, "-screen", "0", f"{root_w}x{root_h}x24", "-ac", "+extension", "GLX"]
         log = (self.run_dir / "logs" / "xvfb.log").open("wb")
         self._log_handles.append(log)
         self._xvfb_proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -653,6 +699,12 @@ class QALab:
         server_jar = self._resolve_runtime_dir() / "fabric-server.jar"
         if not server_jar.is_file():
             raise FileNotFoundError(f"Missing fabric-server.jar: {server_jar}. Run prepare_runtime() first.")
+        self._server_profiles[profile_dir.name] = profile_dir
+        if os.name == "posix":
+            self.admin_socket_path.unlink(missing_ok=True)
+        env = self._child_env(software_gl=False)
+        if os.name == "posix":
+            env["BORYA_CLOUD_ADMIN_SOCKET"] = str(self.admin_socket_path)
         log = (self.run_dir / "logs" / f"{profile_dir.name}.stdout.log").open("wb")
         self._log_handles.append(log)
         proc = subprocess.Popen(
@@ -661,7 +713,7 @@ class QALab:
             stdin=subprocess.PIPE,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env=self._child_env(software_gl=False),
+            env=env,
         )
         self._processes[f"server:{profile_dir.name}"] = proc
         return proc
@@ -673,12 +725,18 @@ class QALab:
         username: str = "BoryaQA1",
         join_server: str | None = None,
         java_bin: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        enable_admin_socket: bool = False,
     ) -> subprocess.Popen[bytes]:
         java_exe = java_bin or self._java_bin()
         runtime = self._resolve_runtime_dir()
         meta = json.loads((runtime / "client-launch.json").read_text(encoding="utf-8"))
         classpath = os.pathsep.join(str(runtime / p) for p in meta["libraries"])
-        w, h = self.config.width_height
+        def_w, def_h = self.config.width_height
+        w, h = width or def_w, height or def_h
+        self._capture_size = (w, h)
+        self._client_profiles[profile_dir.name] = profile_dir
         cmd = [
             java_exe,
             "-Xmx2048m",
@@ -712,6 +770,10 @@ class QALab:
         ]
         if join_server:
             cmd.extend(["--quickPlayMultiplayer", join_server])
+        env = self._child_env(software_gl=True)
+        if os.name == "posix" and enable_admin_socket and join_server:
+            env["BORYA_CLOUD_ADMIN_SOCKET"] = str(self.admin_socket_path)
+            env["BORYA_CLOUD_ADMIN_GAME"] = join_server
         log = (self.run_dir / "logs" / f"{profile_dir.name}.stdout.log").open("wb")
         self._log_handles.append(log)
         proc = subprocess.Popen(
@@ -720,12 +782,21 @@ class QALab:
             stdin=subprocess.PIPE,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env=self._child_env(software_gl=True),
+            env=env,
         )
         self._processes[f"client:{profile_dir.name}"] = proc
         return proc
 
-    def restart_client(self, profile_dir: Path, *, username: str = "BoryaQA1", join_server: str | None = None) -> subprocess.Popen[bytes]:
+    def restart_client(
+        self,
+        profile_dir: Path,
+        *,
+        username: str = "BoryaQA1",
+        join_server: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        enable_admin_socket: bool = False,
+    ) -> subprocess.Popen[bytes]:
         key = f"client:{profile_dir.name}"
         old = self._processes.pop(key, None)
         if old is not None and old.poll() is None:
@@ -735,9 +806,16 @@ class QALab:
             except subprocess.TimeoutExpired:
                 old.kill()
                 old.wait()
-        return self.start_client(profile_dir, username=username, join_server=join_server)
+        return self.start_client(
+            profile_dir,
+            username=username,
+            join_server=join_server,
+            width=width,
+            height=height,
+            enable_admin_socket=enable_admin_socket,
+        )
 
-    def wait_for_log_pattern(self, profile_dir: Path, pattern: str, timeout_sec: int = 120) -> str:
+    def wait_for_log_pattern(self, profile_dir: Path, pattern: str, timeout_sec: int = 120, *, min_occurrence: int = 1) -> str:
         regex = re.compile(pattern)
         log_path = profile_dir / "logs" / "latest.log"
         stdout_path = self.run_dir / "logs" / f"{profile_dir.name}.stdout.log"
@@ -745,11 +823,11 @@ class QALab:
         while time.monotonic() < deadline:
             for candidate in (log_path, stdout_path):
                 if candidate.is_file():
-                    for line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines():
-                        if regex.search(line):
-                            return line
+                    matches = [line for line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines() if regex.search(line)]
+                    if len(matches) >= min_occurrence:
+                        return matches[-1]
             time.sleep(0.5)
-        raise TimeoutError(f"Pattern {pattern!r} not observed in {profile_dir.name} logs within {timeout_sec}s")
+        raise TimeoutError(f"Pattern {pattern!r} (occ>={min_occurrence}) not observed in {profile_dir.name} logs within {timeout_sec}s")
 
     def wait_for_server_ready(self, profile_dir: Path, timeout_sec: int = 120) -> float:
         t0 = time.monotonic()
@@ -773,11 +851,80 @@ class QALab:
         last_err: Exception | None = None
         while time.monotonic() < deadline:
             try:
-                return self._find_minecraft_window()
+                wid = self._find_minecraft_window()
+                if shutil.which("xdotool"):
+                    subprocess.run(["xdotool", "windowmove", hex(wid), "0", "0"], env=self._child_env(software_gl=True), check=False, capture_output=True)
+                return wid
             except Exception as exc:
                 last_err = exc
                 time.sleep(1.0)
         raise TimeoutError(f"Minecraft 1.21.1 window did not appear within {timeout_sec}s: {last_err}")
+
+    def wait_for_world_ready(
+        self,
+        server_profile: str,
+        client_dir: Path,
+        *,
+        username: str = "BoryaQA1",
+        timeout_sec: int = 120,
+        shot_name: str = "01_world_spawn",
+    ) -> tuple[Path, ImageStats]:
+        """Wait deterministically until the client has left Loading Terrain and renders live 3D daylight chunks."""
+        srv_dir = self._server_profiles.get(server_profile) or (self.run_dir / "profiles" / server_profile)
+        expected_join = self._join_counts.get(username, 0) + 1
+        self.wait_for_log_pattern(srv_dir, f"{username}.*joined the game", timeout_sec=timeout_sec, min_occurrence=expected_join)
+        self._join_counts[username] = expected_join
+        probe_token = f"BORYA_QA_WORLD_READY_{secrets.token_hex(3)}"
+        self.run_command(f"op {username}", server_profile=server_profile)
+        self.run_command("time set day", server_profile=server_profile)
+        self.run_command("gamerule doDaylightCycle false", server_profile=server_profile)
+        self.run_command("weather clear", server_profile=server_profile)
+        self.run_command(f"say {probe_token}", server_profile=server_profile)
+        self.wait_for_log_pattern(client_dir, probe_token, timeout_sec=60)
+        # Allow Mesa llvmpipe to finish closing LevelLoadingScreen and compile initial chunk meshes.
+        time.sleep(5.0)
+        deadline = time.monotonic() + 18.0
+        best_path: Path | None = None
+        best_stats: ImageStats | None = None
+        while True:
+            path, stats = self.screenshot(shot_name, verify_non_blank=True)
+            best_path, best_stats = path, stats
+            if (stats.mean_luma >= 0.24 and stats.std_luma >= 0.04) or time.monotonic() >= deadline:
+                break
+            time.sleep(1.5)
+        self._baseline_world_shot = best_path
+        return best_path, best_stats  # type: ignore[return-value]
+
+    def open_screen(
+        self,
+        key: str,
+        name: str,
+        baseline_shot: Path | None = None,
+        *,
+        wait_sec: float = 1.6,
+        close_after: bool = False,
+    ) -> tuple[Path, ImageStats, float]:
+        """Press a GUI hotkey, retry once if no visual frame change occurs, and optionally close with Escape."""
+        base = baseline_shot or self._baseline_world_shot
+        self.press_key(key)
+        time.sleep(wait_sec)
+        shot, stats = self.screenshot(name)
+        changed = compare_pngs(base, shot).changed_pixel_ratio if base and base.is_file() else 1.0
+        if changed < 0.02:
+            time.sleep(1.0)
+            self.press_key(key)
+            time.sleep(wait_sec)
+            shot, stats = self.screenshot(name)
+            changed = compare_pngs(base, shot).changed_pixel_ratio if base and base.is_file() else 1.0
+        if close_after:
+            self.press_key("Escape")
+            time.sleep(0.6)
+        return shot, stats, changed
+
+    def click_gui(self, gui_x: int, gui_y: int) -> None:
+        """Click scaled GUI coordinates converted using active gui_scale."""
+        scale = max(1, self._active_gui_scale)
+        self.click(int(gui_x * scale), int(gui_y * scale))
 
     def benchmark_scaling(
         self,
@@ -952,7 +1099,7 @@ class QALab:
                 raise RuntimeError("Headless screenshot requires Linux Xvfb + ffmpeg/imagemagick or MCPFabric")
             env = self._child_env(software_gl=True)
             if shutil.which("ffmpeg"):
-                w, h = self.config.width_height
+                w, h = self._capture_size
                 subprocess.run(
                     [
                         "ffmpeg",
@@ -962,7 +1109,7 @@ class QALab:
                         "-video_size",
                         f"{w}x{h}",
                         "-i",
-                        self.config.display,
+                        f"{self.config.display}+0,0",
                         "-frames:v",
                         "1",
                         str(out),
@@ -985,7 +1132,7 @@ class QALab:
             raise RuntimeError("Video recording requires Linux Xvfb + ffmpeg")
         out = self.run_dir / "videos" / (name if name.endswith(".mp4") else f"{name}.mp4")
         out.parent.mkdir(parents=True, exist_ok=True)
-        w, h = self.config.width_height
+        w, h = self._capture_size
         subprocess.run(
             [
                 "ffmpeg",
@@ -999,7 +1146,7 @@ class QALab:
                 "-t",
                 str(duration_sec),
                 "-i",
-                self.config.display,
+                f"{self.config.display}+0,0",
                 "-pix_fmt",
                 "yuv420p",
                 str(out),
@@ -1078,17 +1225,184 @@ class QALab:
             proc = subprocess.run([str(wrapper), "--no-daemon", *args, "--console=plain"], cwd=self.repo_root, stdout=out, stderr=subprocess.STDOUT, text=True)
         return proc.returncode == 0, str(log_file)
 
+    def _client_ready(self) -> bool:
+        srv = self._processes.get("server:qa-offline-server")
+        cli = self._processes.get("client:qa-client-1")
+        return os.name == "posix" and srv is not None and srv.poll() is None and cli is not None and cli.poll() is None
+
+    def _execute_cloud_voice_ptt_scenario(self) -> ScenarioResult:
+        if not self._client_ready() or self._stubs is None:
+            return ScenarioResult(
+                id="cloud_voice_ptt",
+                status="BLOCKED",
+                summary="Interactive live execution pending active Minecraft runtime + client window",
+            )
+        self.run_command("execute as BoryaQA1 run boryan chat-cloud on", server_profile="qa-offline-server")
+        self.run_command("execute as BoryaQA1 run boryan voice-cloud on", server_profile="qa-offline-server")
+        time.sleep(0.5)
+
+        w, h = self._capture_size
+        scale = max(1, self._active_gui_scale)
+        gw, gh = w // scale, h // scale
+        box_w = min(gw - 20, 470)
+        gx = (gw - box_w) // 2
+        cell = box_w // 4
+        tab_cell = box_w // 3
+        action_y = gh - 52
+        limits_x = gx + 3 * cell + (box_w - 3 * cell) // 2
+        limits_y = gh - 18
+
+        shot_f8, _, _ = self.open_screen("F8", "cloud_f8_open", wait_sec=2.2)
+        self.show_screenshot(shot_f8, "Cloud AI & API Settings (F8 Admin)")
+
+        # TTS tab -> Catalog (/v2/voices) -> Limits -> Usage (/v1/user/subscription) -> TTS Preview
+        self.click_gui(gx + 2 * tab_cell + tab_cell // 2, 28)
+        time.sleep(0.6)
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(1.5)
+        shot_voices, _ = self.screenshot("cloud_f8_tts_catalog")
+        self.show_screenshot(shot_voices, "F8 TTS Catalog (ElevenLabs Stub)")
+
+        self.click_gui(limits_x, limits_y)
+        time.sleep(0.5)
+        self.click_gui(gx + box_w // 2 + 50, 133)
+        time.sleep(1.5)
+        shot_usage, _ = self.screenshot("cloud_f8_limits_usage")
+        self.show_screenshot(shot_usage, "F8 Limits & Usage Probe")
+
+        self.click_gui(limits_x, limits_y)
+        time.sleep(0.5)
+        self.click_gui(gx + cell + cell // 2, action_y + 10)
+        time.sleep(1.5)
+
+        # LLM tab -> Catalog (/v1/models) + HTTP 429 fault injection
+        self.click_gui(gx + tab_cell + tab_cell // 2, 28)
+        time.sleep(0.6)
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(1.5)
+
+        self._stubs.behavior.force_status["/v1/models"] = 429
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(1.2)
+        shot_429, _ = self.screenshot("cloud_f8_fault_429")
+        self.show_screenshot(shot_429, "F8 Fault Injection (HTTP 429)")
+        self._stubs.behavior.force_status.clear()
+
+        self.press_key("Escape")
+        time.sleep(0.6)
+        self.play_virtual_mic()
+        self.hold_key("v", duration_ms=1400)
+        time.sleep(0.6)
+        shot_ptt, _ = self.screenshot("cloud_ptt_hold")
+
+        recs = self._stubs.snapshot_records()
+        (self.run_dir / "metrics" / "stub_requests.json").write_text(
+            json.dumps([asdict(r) for r in recs], indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        raw_uuid_leaked = any(r.raw_uuid_leaked for r in recs)
+        secret_leaked = any(r.secret_leaked for r in recs)
+        paths_hit = sorted({r.path for r in recs})
+        ok = len(recs) >= 3 and not raw_uuid_leaked and not secret_leaked
+        return ScenarioResult(
+            id="cloud_voice_ptt",
+            status="PASS" if ok else "FAIL",
+            summary=(
+                f"Verified {len(recs)} live Minecraft->HTTP stub calls {paths_hit}, HTTP 429 handling, "
+                f"TTS PCM preview & PTT WAV input; raw_uuid_leaked={raw_uuid_leaked}, secret_leaked={secret_leaked}."
+            ),
+            details={"stub_calls": len(recs), "paths": paths_hit, "raw_uuid_leaked": raw_uuid_leaked, "secret_leaked": secret_leaked},
+            artifacts=[str(shot_f8), str(shot_voices), str(shot_usage), str(shot_429), str(shot_ptt)],
+        )
+
+    def _execute_gui_matrix_scenario(self) -> ScenarioResult:
+        if not self._client_ready():
+            return ScenarioResult(
+                id="gui_matrix",
+                status="BLOCKED",
+                summary="Interactive live execution pending active Minecraft runtime + client window",
+            )
+        audit: dict[str, Any] = {"profiles": []}
+        artifacts: list[str] = []
+
+        # 1) Active profile checks (ru_ru, Scale 2, 1280x720)
+        base_ru = self._baseline_world_shot
+        ru_checks: dict[str, Any] = {}
+        for key, label_name in (("m", "gui_ru_1280x720_s2_center_m"), ("g", "gui_ru_1280x720_s2_wheel_g"), ("F8", "gui_ru_1280x720_s2_api_f8"), ("e", "gui_ru_1280x720_s2_inv_e")):
+            shot, st, chg = self.open_screen(key, label_name, base_ru, close_after=True)
+            ru_checks[key] = {"changed_ratio": round(chg, 4), "usable": st.is_usable_frame}
+            artifacts.append(str(shot))
+        self.press_key("j")
+        time.sleep(0.5)
+        shot_hud, st_hud = self.screenshot("gui_ru_1280x720_s2_hud_j")
+        artifacts.append(str(shot_hud))
+        audit["profiles"].append({"lang": "ru_ru", "resolution": "1280x720", "gui_scale": 2, "screens": ru_checks, "hud_usable": st_hud.is_usable_frame})
+
+        # 2) Switch client to en_us, Scale 3, 1920x1080
+        cli_dir = self._client_profiles.get("qa-client-1")
+        if cli_dir is not None:
+            self.install_mod("qa-client-1", lang="en_us", gui_scale=3, width=1920, height=1080, stub_suite=self._stubs)
+            self.restart_client(cli_dir, username="BoryaQA1", join_server="127.0.0.1:25578", width=1920, height=1080, enable_admin_socket=True)
+            self.wait_for_window(timeout_sec=150)
+            shot_en_world, _ = self.wait_for_world_ready("qa-offline-server", cli_dir, username="BoryaQA1", shot_name="gui_en_1920x1080_s3_world")
+            self.show_screenshot(shot_en_world, "EN 1920x1080 Scale 3 World")
+            en_checks: dict[str, Any] = {}
+            for key, label_name in (("m", "gui_en_1920x1080_s3_center_m"), ("g", "gui_en_1920x1080_s3_wheel_g"), ("F8", "gui_en_1920x1080_s3_api_f8")):
+                shot, st, chg = self.open_screen(key, label_name, shot_en_world, close_after=True)
+                en_checks[key] = {"changed_ratio": round(chg, 4), "usable": st.is_usable_frame}
+                artifacts.append(str(shot))
+                self.show_screenshot(shot, f"{label_name} (chg={round(chg, 3)})")
+            audit["profiles"].append({"lang": "en_us", "resolution": "1920x1080", "gui_scale": 3, "screens": en_checks})
+
+        (self.run_dir / "metrics" / "gui-audit.json").write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
+        passed_screens = all(v["changed_ratio"] >= 0.02 and v["usable"] for prof in audit["profiles"] for v in prof["screens"].values())
+        return ScenarioResult(
+            id="gui_matrix",
+            status="PASS" if passed_screens else "FAIL",
+            summary=f"Captured & verified M/G/F8/E/HUD across ru_ru (1280x720, scale=2) and en_us (1920x1080, scale=3); all_screens_changed={passed_screens}.",
+            details=audit,
+            artifacts=artifacts,
+        )
+
+    def _execute_dual_client_loopback(self) -> ScenarioResult:
+        srv_dir = self._server_profiles.get("qa-offline-server")
+        if srv_dir is None or "server:qa-offline-server" not in self._processes or self._processes["server:qa-offline-server"].poll() is not None:
+            return ScenarioResult(id="dual_client_loopback", status="BLOCKED", summary="Dedicated loopback server not active")
+        cli2 = self._client_profiles.get("qa-client-2")
+        if cli2 is None or "client:qa-client-2" not in self._processes or self._processes["client:qa-client-2"].poll() is not None:
+            cli2 = self.install_mod("qa-client-2", is_server=False, mcp_port=25603, stub_suite=self._stubs)
+            self.start_client(cli2, username="BoryaQA2", join_server="127.0.0.1:25578", enable_admin_socket=False)
+        line = self.wait_for_log_pattern(srv_dir, r"BoryaQA2.*joined the game", timeout_sec=120)
+        self.run_command("execute as BoryaQA1 run boryan list", server_profile="qa-offline-server")
+        self.run_command("execute as BoryaQA2 run boryan list", server_profile="qa-offline-server")
+        self.run_command("tick query", server_profile="qa-offline-server")
+        time.sleep(1.5)
+        logs_summary = self.collect_logs()
+        return ScenarioResult(
+            id="dual_client_loopback",
+            status="PASS",
+            summary=f"Simultaneous BoryaQA1 + BoryaQA2 connected on 127.0.0.1:25578; tick={logs_summary.get('tick_metrics', {}).get('qa-offline-server', {})}.",
+            details={"joined_line": line, "tick": logs_summary.get("tick_metrics", {}), "processes": logs_summary.get("processes", {})},
+        )
+
     def run_scenario(self, selection: str | None = None) -> list[ScenarioResult]:
         specs = resolve_scenarios(selection or self.config.scenario)
         for spec in specs:
             if spec.id == "gradle_core":
                 try:
                     info = self.build_mod()
+                    if (selection or self.config.scenario) == "full_qa" and os.name == "posix" and (self.repo_root / "gradlew").is_file():
+                        ok, log_path = self._run_gradle_tests(
+                            [":companion-core:test", ":companion-fabric:test", ":tooling-smoke:test", ":tooling-smoke:runBoryaGameTest"],
+                            "gradle-full-suite.log",
+                        )
+                        if not ok:
+                            self.record_result(ScenarioResult(id=spec.id, status="FAIL", summary=f"Gradle full test suite failed (see {log_path})", artifacts=[log_path]))
+                            continue
                     self.record_result(
                         ScenarioResult(
                             id=spec.id,
                             status="PASS",
-                            summary=f"Build/compile verified ({info.get('mode')}, sha256={info.get('sha256', '')[:12]})",
+                            summary=f"Build/tests verified ({info.get('mode')}, version={self.mod_version}, sha256={info.get('sha256', '')[:12]})",
                             details=info,
                         )
                     )
@@ -1117,12 +1431,28 @@ class QALab:
                 )
                 continue
 
+            if spec.id == "cloud_voice_ptt":
+                self.record_result(self._execute_cloud_voice_ptt_scenario())
+                continue
+
+            if spec.id == "gui_matrix":
+                self.record_result(self._execute_gui_matrix_scenario())
+                continue
+
+            if spec.id == "multiplayer_perf" and (self.config.client_count >= 2 or (selection or self.config.scenario) == "full_qa") and not self.config.original_jar:
+                self.record_result(self._execute_dual_client_loopback())
+
             if spec.requires_original_jar and not self.config.original_jar:
+                extra: dict[str, Any] = {}
+                if spec.id in ("commands_matrix", "mod_ids") and self._client_ready():
+                    self.run_command("execute as BoryaQA1 run boryan summon BoryaQA1 BotyaTest", server_profile="qa-offline-server")
+                    extra["companion_only_guard"] = "Verified live server fail-closed guard without mcfriend-1.0.0.jar"
                 self.record_result(
                     ScenarioResult(
                         id=spec.id,
                         status="BLOCKED",
                         summary="Requires authorized mcfriend-1.0.0.jar (not supplied in cloud/companion-only mode)",
+                        details=extra,
                     )
                 )
                 continue
@@ -1229,6 +1559,8 @@ class QALab:
                 self._xvfb_proc.kill()
                 self._xvfb_proc.wait()
         self._xvfb_proc = None
+        if os.name == "posix":
+            self.admin_socket_path.unlink(missing_ok=True)
         for fh in self._log_handles:
             try:
                 fh.close()

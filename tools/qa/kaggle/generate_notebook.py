@@ -87,19 +87,19 @@ else:
 if COMMIT_SHA:
     subprocess.run(["git", "checkout", COMMIT_SHA], cwd=MOD_REPO_DIR, check=True)
 
-# Auto-pick matching release JAR in checked-out branch if BUILD_FROM_SOURCE is False and PREBUILT_JAR_PATH is empty
-if not PREBUILT_JAR_PATH and not BUILD_FROM_SOURCE:
-    rel_jars = sorted((MOD_REPO_DIR / "releases").glob("*/*.jar"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if rel_jars:
-        PREBUILT_JAR_PATH = str(rel_jars[0])
-
 if str(QA_DIR) not in sys.path:
     sys.path.insert(0, str(QA_DIR))
 for _mod_name in list(sys.modules):
     if _mod_name == "tools.qa.kaggle" or _mod_name.startswith("tools.qa.kaggle."):
         del sys.modules[_mod_name]
 
-from tools.qa.kaggle import QALab, QALabConfig, ScenarioResult, StubBehavior, list_scenarios
+from tools.qa.kaggle import QALab, QALabConfig, ScenarioResult, StubBehavior, detect_release_jar, list_scenarios
+
+# Auto-pick matching release JAR in checked-out branch via gradle.properties mod_version (never git clone mtime)
+if not PREBUILT_JAR_PATH and not BUILD_FROM_SOURCE:
+    picked_jar = detect_release_jar(MOD_REPO_DIR)
+    if picked_jar is not None:
+        PREBUILT_JAR_PATH = str(picked_jar)
 
 cfg = QALabConfig(
     repo_url=REPO_URL,
@@ -163,37 +163,29 @@ if CLIENT_COUNT >= 1 and ACCEPT_MINECRAFT_EULA:
     for idx in range(1, CLIENT_COUNT + 1):
         uname = f"BoryaQA{idx}"
         cli_dir = lab.install_mod(f"qa-client-{idx}", is_server=False, mcp_port=25601 + idx, stub_suite=stubs)
-        cli_proc = lab.start_client(cli_dir, username=uname, join_server="127.0.0.1:25578")
+        cli_proc = lab.start_client(cli_dir, username=uname, join_server="127.0.0.1:25578", enable_admin_socket=(idx == 1))
         client_procs.append((cli_dir, cli_proc))
         if idx == 1 and os.name == "posix":
             wid = lab.wait_for_window(timeout_sec=150)
             print(f"Minecraft 1.21.1 window visible: {hex(wid)}")
-            lab.wait_for_log_pattern(srv_dir, f"{uname}.*joined the game", timeout_sec=120)
-            time.sleep(3.0)
-            lab.run_command(f"op {uname}", server_profile="qa-offline-server")
+            shot_world, st_world = lab.wait_for_world_ready("qa-offline-server", cli_dir, username=uname, shot_name="01_world_spawn")
             lab.run_command(f"execute as {uname} run boryan list", server_profile="qa-offline-server")
             lab.run_command(f"execute as {uname} run boryan chat-cloud on", server_profile="qa-offline-server")
             lab.run_command(f"execute as {uname} run boryan voice-cloud on", server_profile="qa-offline-server")
             lab.run_command("tick query", server_profile="qa-offline-server")
-
-            shot_world, st_world = lab.screenshot("01_world_spawn")
             lab.show_screenshot(shot_world, f"01 World Spawn ({st_world.width}x{st_world.height}, non-black={st_world.non_black_ratio})")
 
             # Open M (Control Center / Skills)
-            lab.press_key("m")
-            time.sleep(1.5)
-            shot_m, _ = lab.screenshot("02_center_m")
-            lab.show_screenshot(shot_m, "02 Companion Center (M)")
-            lab.press_key("Escape")
-            time.sleep(0.6)
+            shot_m, _, chg_m = lab.open_screen("m", "02_center_m", shot_world, wait_sec=1.6, close_after=True)
+            lab.show_screenshot(shot_m, f"02 Companion Center (M) (chg={round(chg_m, 3)})")
 
-            # Open F8 (AI & API Settings)
-            lab.press_key("F8")
-            time.sleep(1.5)
-            shot_f8, _ = lab.screenshot("03_api_f8")
-            lab.show_screenshot(shot_f8, "03 Cloud AI & API Settings (F8)")
-            lab.press_key("Escape")
-            time.sleep(0.6)
+            # Open F8 (AI & API Settings with BORYA_CLOUD_ADMIN_SOCKET)
+            shot_f8, _, chg_f8 = lab.open_screen("F8", "03_api_f8", shot_world, wait_sec=2.2, close_after=True)
+            lab.show_screenshot(shot_f8, f"03 Cloud AI & API Settings (F8) (chg={round(chg_f8, 3)})")
+
+            # Open G (Action Wheel)
+            shot_g, _, chg_g = lab.open_screen("g", "04_wheel_g", shot_world, wait_sec=1.6, close_after=True)
+            lab.show_screenshot(shot_g, f"04 Action Wheel (G) (chg={round(chg_g, 3)})")
 
             # Toggle HUD (J) and hold PTT (V) while feeding synthetic WAV into virtual mic
             lab.press_key("j")
@@ -201,20 +193,21 @@ if CLIENT_COUNT >= 1 and ACCEPT_MINECRAFT_EULA:
             lab.play_virtual_mic()
             lab.hold_key("v", duration_ms=1400)
             time.sleep(0.8)
-            shot_ptt, _ = lab.screenshot("04_hud_and_ptt")
-            lab.show_screenshot(shot_ptt, "04 HUD (J) & Push-to-Talk (V)")
+            shot_ptt, _ = lab.screenshot("05_hud_and_ptt")
+            lab.show_screenshot(shot_ptt, "05 HUD (J) & Push-to-Talk (V)")
 
             # Record short animation clip & show frame strip
             vid = lab.record_video("gui_sequence", duration_sec=4, fps=8)
             frames = lab.extract_frames(vid, prefix="gui_sequence", fps=3, make_strip=True)
             if frames.get("frames"):
                 frame_paths = [Path(f) for f in frames["frames"][:8]]
-                lab.show_frame_strip(frame_paths, lab.run_dir / "screenshots" / "05_anim_strip.png", "05 Animation Frame Strip")
+                lab.show_frame_strip(frame_paths, lab.run_dir / "screenshots" / "06_anim_strip.png", "06 Animation Frame Strip")
+            probe_ok = st_world.is_usable_frame and chg_m >= 0.02 and chg_f8 >= 0.02 and chg_g >= 0.02
             lab.record_result(ScenarioResult(
                 id="live_gui_probe",
-                status="PASS",
-                summary=f"Minecraft 1.21.1 launched in Xvfb ({cfg.resolution}, scale={cfg.gui_scale}); real screenshots & strip captured.",
-                artifacts=[str(shot_world), str(shot_m), str(shot_f8), str(shot_ptt)],
+                status="PASS" if probe_ok else "FAIL",
+                summary=f"Minecraft 1.21.1 launched in Xvfb ({cfg.resolution}, scale={cfg.gui_scale}); screens M={round(chg_m,3)}, F8={round(chg_f8,3)}, G={round(chg_g,3)}.",
+                artifacts=[str(shot_world), str(shot_m), str(shot_f8), str(shot_g), str(shot_ptt)],
             ))
 elif CLIENT_COUNT >= 1:
     print("BLOCKED: Set ACCEPT_MINECRAFT_EULA = True to launch qa-offline-server and join world cleanly.")"""

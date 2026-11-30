@@ -2,7 +2,7 @@
 
 from .env_check import ComplianceError, EnvironmentReport, ToolStatus, check_environment, check_terms_compliance
 from .http_stubs import CloudStubSuite, StubBehavior, StubRequestRecord, generate_synthetic_wav
-from .lab_manager import QALab, QALabConfig, ScenarioResult
+from .lab_manager import QALab, QALabConfig, ScenarioResult, detect_mod_version, detect_release_jar
 from .qa_metrics import (
     ImageDiff,
     ImageStats,
@@ -36,6 +36,8 @@ __all__ = [
     "check_terms_compliance",
     "compare_pngs",
     "decode_png_rgb",
+    "detect_mod_version",
+    "detect_release_jar",
     "encode_png_rgb",
     "generate_synthetic_wav",
     "list_scenarios",
