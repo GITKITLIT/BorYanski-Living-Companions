@@ -88,7 +88,7 @@ final class BoryaVoicePlayback {
             this.request = request;
             this.connection = connection;
             thinking = Text.translatable("chat.boryansk.thinking",
-                    CompanionDialoguePackets.speakerLabel(request.name()));
+                    CompanionDialoguePackets.speakerLabel(request.name(), request.modId()));
         }
 
         void cancel() {
@@ -126,7 +126,7 @@ final class BoryaVoicePlayback {
         var current = connection;
         if (current != null && !current.closed && turns.size() < MAX_TURNS) {
             if (turns.putIfAbsent(packet.turn(), new Turn(packet, current)) == null && METRICS) {
-                LOGGER.info("Borya dialogue thinking turn={} companion={}", packet.turn(), packet.companion());
+                LOGGER.info("Borya dialogue thinking turn={} modId={}", packet.turn(), packet.modId());
             }
         }
     }
@@ -171,7 +171,7 @@ final class BoryaVoicePlayback {
             turns.remove(packet.turn());
             turn.cancel();
             if (METRICS && !turn.shown) {
-                LOGGER.info("Borya dialogue cancelled turn={} companion={}", packet.turn(), packet.companion());
+                LOGGER.info("Borya dialogue cancelled turn={} modId={}", packet.turn(), turn.request.modId());
             }
         }
     }
@@ -299,12 +299,12 @@ final class BoryaVoicePlayback {
         turn.prepared = null;
         if (!turn.caption.reply().isBlank()) {
             client.inGameHud.getChatHud().addMessage(CompanionDialoguePackets.caption(
-                    turn.request.name(), turn.caption.reply()));
+                    turn.request.name(), turn.request.modId(), turn.caption.reply()));
         }
         if (METRICS) {
             long now = System.nanoTime();
-            LOGGER.info("Borya dialogue caption turn={} companion={} reason={} sinceReadyMs={} captionLagMs={}",
-                    turn.request.turn(), turn.request.companion(), reason, millis(now - turn.readyAt),
+            LOGGER.info("Borya dialogue caption turn={} modId={} reason={} sinceReadyMs={} captionLagMs={}",
+                    turn.request.turn(), turn.request.modId(), reason, millis(now - turn.readyAt),
                     startedAt == 0 ? 0 : millis(now - startedAt));
         }
     }
@@ -352,8 +352,8 @@ final class BoryaVoicePlayback {
                         }
                         reported = true;
                         if (METRICS) {
-                            LOGGER.info("Borya voice started turn={} companion={} meow={} sinceReadyMs={} sinceThinkingMs={} holdMs={} deviceMs={}",
-                                    packet.turn(), packet.companion(), packet.meow(), millis(now - turn.readyAt),
+                            LOGGER.info("Borya voice started turn={} modId={} meow={} sinceReadyMs={} sinceThinkingMs={} holdMs={} deviceMs={}",
+                                    packet.turn(), turn.request.modId(), packet.meow(), millis(now - turn.readyAt),
                                     millis(now - turn.receivedAt), speech ? millis(Math.max(0, turn.playAt - turn.audioAt)) : 0,
                                     millis(now - workerStarted));
                         }

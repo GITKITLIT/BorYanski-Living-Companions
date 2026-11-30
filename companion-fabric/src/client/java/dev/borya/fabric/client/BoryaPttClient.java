@@ -228,7 +228,7 @@ final class BoryaPttClient {
         if (attempt == null || attempt.target == null || attempt.review != null || !current(client, attempt)) {
             return;
         }
-        var line = text(attempt.phase.key, attempt.target.name());
+        var line = text(attempt.phase.key, displayTargetId(attempt.target));
         var font = client.textRenderer;
         int x = (context.getScaledWindowWidth() - font.getWidth(line)) / 2;
         int y = context.getScaledWindowHeight() - 76;
@@ -241,7 +241,9 @@ final class BoryaPttClient {
         return Text.translatable("ptt.boryansk." + key, args);
     }
 
-
+    static String displayTargetId(Target target) {
+        return !target.modId().isBlank() ? target.modId() : target.name();
+    }
 
     private static boolean usable(MinecraftClient client) {
         return client.player != null && client.world != null && client.getNetworkHandler() != null

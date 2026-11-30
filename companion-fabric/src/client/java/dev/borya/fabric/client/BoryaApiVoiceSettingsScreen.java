@@ -74,7 +74,7 @@ final class BoryaApiVoiceSettingsScreen extends Screen {
         status = packet.saved() ? label("saved") : pending ? label("voice_stale") : Text.empty();
         pending = false;
         draft = packet.settings().orElse(null);
-        name = Text.literal(packet.name());
+        name = dev.borya.fabric.network.CompanionDialoguePackets.speakerLabel(packet.name(), packet.modId());
         if (draft == null) {
             status = label("voice_unavailable");
         }

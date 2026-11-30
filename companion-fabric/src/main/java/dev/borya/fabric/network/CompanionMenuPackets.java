@@ -2,6 +2,7 @@ package dev.borya.fabric.network;
 
 import dev.borya.companion.CompanionCard.LifeFilter;
 import dev.borya.companion.CompanionCard.NameOrder;
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.CompanionLives;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
@@ -43,7 +44,7 @@ public final class CompanionMenuPackets {
 
     public record Request(UUID ticket, int page, Action action, Optional<UUID> target, Optional<String> skill)
             implements CustomPayload {
-        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "companion_menu_request_v1"));
+        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "companion_menu_request_v2"));
         public static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.of(Request::write, Request::read);
 
         public Request {
@@ -109,7 +110,7 @@ public final class CompanionMenuPackets {
     public record FilteredCatalogRequest(CatalogRequest catalog, LifeFilter filter, DimensionScope dimension)
             implements CustomPayload {
         public static final Id<FilteredCatalogRequest> ID =
-                new Id<>(Identifier.of("boryansk", "companion_menu_catalog_v2"));
+                new Id<>(Identifier.of("boryansk", "companion_menu_catalog_v3"));
         public static final PacketCodec<RegistryByteBuf, FilteredCatalogRequest> CODEC =
                 PacketCodec.of(FilteredCatalogRequest::write, FilteredCatalogRequest::read);
 
@@ -139,7 +140,7 @@ public final class CompanionMenuPackets {
     public record QuickActionRequest(FilteredCatalogRequest view, UUID target, QuickAction action)
             implements CustomPayload {
         public static final Id<QuickActionRequest> ID =
-                new Id<>(Identifier.of("boryansk", "companion_quick_action_v1"));
+                new Id<>(Identifier.of("boryansk", "companion_quick_action_v2"));
         public static final PacketCodec<RegistryByteBuf, QuickActionRequest> CODEC =
                 PacketCodec.of(QuickActionRequest::write, QuickActionRequest::read);
 
@@ -171,7 +172,7 @@ public final class CompanionMenuPackets {
     public record PublicCatalogRequest(UUID ticket, int page, String query, LifeFilter filter, CatalogScope scope,
             NameOrder order, boolean favoritesOnly) implements CustomPayload {
         public static final Id<PublicCatalogRequest> ID =
-                new Id<>(Identifier.of("boryansk", "companion_public_catalog_v1"));
+                new Id<>(Identifier.of("boryansk", "companion_public_catalog_v2"));
         public static final PacketCodec<RegistryByteBuf, PublicCatalogRequest> CODEC =
                 PacketCodec.of(PublicCatalogRequest::write, PublicCatalogRequest::read);
 
@@ -213,7 +214,7 @@ public final class CompanionMenuPackets {
     }
 
     public record FavoriteRequest(PublicCatalogRequest catalog, UUID target, boolean marked) implements CustomPayload {
-        public static final Id<FavoriteRequest> ID = new Id<>(Identifier.of("boryansk", "companion_favorite_v1"));
+        public static final Id<FavoriteRequest> ID = new Id<>(Identifier.of("boryansk", "companion_favorite_v2"));
         public static final PacketCodec<RegistryByteBuf, FavoriteRequest> CODEC =
                 PacketCodec.of(FavoriteRequest::write, FavoriteRequest::read);
 
@@ -234,7 +235,7 @@ public final class CompanionMenuPackets {
     }
 
     public record PublicCatalogReply(Reply reply, Set<UUID> favorites) implements CustomPayload {
-        public static final Id<PublicCatalogReply> ID = new Id<>(Identifier.of("boryansk", "companion_public_reply_v1"));
+        public static final Id<PublicCatalogReply> ID = new Id<>(Identifier.of("boryansk", "companion_public_reply_v2"));
         public static final PacketCodec<RegistryByteBuf, PublicCatalogReply> CODEC =
                 PacketCodec.of(PublicCatalogReply::write, PublicCatalogReply::read);
 
@@ -285,7 +286,7 @@ public final class CompanionMenuPackets {
     }
 
     public record Reply(UUID ticket, Result result, Optional<View> view) implements CustomPayload {
-        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "companion_menu_reply_v1"));
+        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "companion_menu_reply_v2"));
         public static final PacketCodec<RegistryByteBuf, Reply> CODEC = PacketCodec.of(Reply::write, Reply::read);
 
         private static Reply read(RegistryByteBuf buf) {
@@ -307,13 +308,29 @@ public final class CompanionMenuPackets {
         }
     }
 
-    public record Card(UUID id, String name, String symbol) {
+    public record Card(UUID id, String modId, String name, String symbol) {
+        public Card {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(modId, "modId");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(symbol, "symbol");
+            if (modId.length() > CompanionIds.MAX_ID_LENGTH || name.length() > 64 || symbol.length() > 16) {
+                throw new IllegalArgumentException("Invalid companion menu card");
+            }
+        }
+
+        public Card(UUID id, String name, String symbol) {
+            this(id, "", name, symbol);
+        }
+
         private static Card read(RegistryByteBuf buf) {
-            return new Card(buf.readUuid(), buf.readString(64), buf.readString(16));
+            return new Card(buf.readUuid(), buf.readString(CompanionIds.MAX_ID_LENGTH),
+                    buf.readString(64), buf.readString(16));
         }
 
         private void write(RegistryByteBuf buf) {
             buf.writeUuid(id);
+            buf.writeString(modId, CompanionIds.MAX_ID_LENGTH);
             buf.writeString(name, 64);
             buf.writeString(symbol, 16);
         }

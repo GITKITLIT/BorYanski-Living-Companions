@@ -7,9 +7,13 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-/** Public directory information suitable for an independent client view. */
-public record CompanionCard(UUID companionId, String name, String symbol, Optional<UUID> ownerId,
+/** Public directory information suitable for an independent client view. {@code modId} is player-facing; {@code companionId} is internal. */
+public record CompanionCard(UUID companionId, String modId, String name, String symbol, Optional<UUID> ownerId,
         Optional<String> dimension, CompanionLives.Status status, OptionalInt remainingLives, boolean selected) {
+    public CompanionCard {
+        Objects.requireNonNull(companionId, "companionId");
+        Objects.requireNonNull(modId, "modId");
+    }
     public enum Filter { ALL, MINE, UNOWNED, REVIVING, ARCHIVED }
 
     public record Query(Filter filter, LifeFilter lifeFilter, String text, NameOrder order, boolean favoritesOnly,

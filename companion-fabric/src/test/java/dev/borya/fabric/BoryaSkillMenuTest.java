@@ -275,13 +275,15 @@ final class BoryaSkillMenuTest {
         assertEquals(List.of(id(5)), next.cards().stream().map(Card::id).toList());
         assertFalse(next.hasNext());
 
-        var match = send(owner, 0, "000000000005", Action.SELECT, id(5), null);
+        var matchId = registry.modId(id(5)).orElseThrow();
+        var match = send(owner, 0, matchId, Action.SELECT, id(5), null);
         assertEquals(Result.SELECTED, match.result());
         var matchView = match.view().orElseThrow();
         assertEquals(List.of(id(5)), matchView.cards().stream().map(Card::id).toList());
         assertEquals(id(5), matchView.selected().orElseThrow().card().id());
+        assertTrue(send(owner, 0, "000000000005", Action.VIEW, null, null).view().orElseThrow().cards().isEmpty());
 
-        var denied = send(owner, 0, foreign.toString(), Action.SELECT, foreign, null);
+        var denied = send(owner, 0, registry.modId(foreign).orElseThrow(), Action.SELECT, foreign, null);
         assertEquals(Result.NO_ACCESS, denied.result());
         assertTrue(denied.view().orElseThrow().cards().isEmpty());
     }
@@ -305,15 +307,16 @@ final class BoryaSkillMenuTest {
         var next = filteredView(1, "бор", LifeFilter.REVIVING);
         assertEquals(List.of(alsoWaiting), next.cards().stream().map(Card::id).toList());
         assertFalse(next.hasNext());
-        assertTrue(filteredView(0, foreign.toString(), LifeFilter.REVIVING).cards().isEmpty());
+        assertTrue(filteredView(0, registry.modId(foreign).orElseThrow(), LifeFilter.REVIVING).cards().isEmpty());
         assertEquals(List.of(archived), filteredView(0, "", LifeFilter.ARCHIVED).cards().stream().map(Card::id).toList());
         assertEquals(List.of(alive), filteredView(0, "", LifeFilter.ALIVE).cards().stream().map(Card::id).toList());
 
         var replacement = new Companion.Entity(id(102), "minecraft:overworld");
         assertTrue(registry.recordRevival(reviving, replacement, CompanionLives.Trigger.AUTOMATIC, 11));
-        assertTrue(filteredView(0, reviving.toString(), LifeFilter.REVIVING).cards().isEmpty());
+        String revivingModId = registry.modId(reviving).orElseThrow();
+        assertTrue(filteredView(0, revivingModId, LifeFilter.REVIVING).cards().isEmpty());
         assertEquals(List.of(reviving),
-                filteredView(0, reviving.toString(), LifeFilter.ALIVE).cards().stream().map(Card::id).toList());
+                filteredView(0, revivingModId, LifeFilter.ALIVE).cards().stream().map(Card::id).toList());
     }
 
     @Test
@@ -566,6 +569,28 @@ final class BoryaSkillMenuTest {
                 assertFalse(buffer.isReadable());
                 buffer.clear();
             }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void menuCardsExposeModIdAndNeverContainUuidSlices() {
+        var first = registry.create(id(101), owner, Optional.of(owner), "Борянский хан").id();
+        assertTrue(registry.select(owner, first));
+        var view = filteredView(0, "хан1", LifeFilter.ALL);
+        assertEquals(1, view.cards().size());
+        var card = view.cards().getFirst();
+        assertEquals("Борянский хан1", card.modId());
+        assertEquals("Борянский хан1", view.selected().orElseThrow().card().modId());
+        assertFalse(card.modId().contains(first.toString().substring(0, 8)));
+
+        var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
+        try {
+            Reply.CODEC.encode(buffer, new Reply(UUID.randomUUID(), Result.VIEWED, Optional.of(view)));
+            var decoded = Reply.CODEC.decode(buffer);
+            assertEquals("Борянский хан1", decoded.view().orElseThrow().cards().getFirst().modId());
+            assertEquals("Борянский хан1", decoded.view().orElseThrow().selected().orElseThrow().card().modId());
         } finally {
             buffer.release();
         }

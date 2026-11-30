@@ -33,7 +33,7 @@ final class BoryaHudTest {
 
         assertTrue(registry.select(owner, own));
         assertTrue(registry.setEmergencyStop(owner, own, true));
-        assertEquals(Optional.of(new Card(own, "Боря", Status.ALIVE, 9, true, 25)),
+        assertEquals(Optional.of(new Card(own, "Боря1", "Боря", Status.ALIVE, 9, true, 25)),
                 BoryaHud.snapshot(registry, owner, entity -> {
                     assertEquals(binding, entity);
                     return 25;
@@ -53,7 +53,7 @@ final class BoryaHudTest {
     void encodesSubscriptionAndEmptyOrPresentCard() {
         var subscription = UUID.randomUUID();
         var control = new Control(subscription, true);
-        var card = new Card(UUID.randomUUID(), "Боря", Status.ALIVE, -1, true, 25);
+        var card = new Card(UUID.randomUUID(), "Боря1", "Боря", Status.ALIVE, -1, true, 25);
         var present = new Update(subscription, Optional.of(card));
         var empty = new Update(subscription, Optional.empty());
         var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);

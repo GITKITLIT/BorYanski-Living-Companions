@@ -71,7 +71,7 @@ final class BoryaPttReview extends Screen {
         int panel = Math.min(340, width - 24);
         int y = height / 2;
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, y - 42, 0xFFEACB97);
-        String address = BoryaPttClient.text("target", target.name()).getString();
+        String address = BoryaPttClient.text("target", BoryaPttClient.displayTargetId(target), target.name()).getString();
         String fitted = textRenderer.getWidth(address) <= panel ? address
                 : textRenderer.trimToWidth(address, panel - textRenderer.getWidth("…")) + "…";
         context.drawCenteredTextWithShadow(textRenderer, fitted, width / 2, y - 26, 0xFFF2EDE5);

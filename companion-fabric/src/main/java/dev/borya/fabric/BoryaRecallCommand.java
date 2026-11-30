@@ -1,19 +1,19 @@
 package dev.borya.fabric;
 
 import static dev.borya.fabric.BoryaCommands.fail;
-import static dev.borya.fabric.BoryaCommands.owned;
+import static dev.borya.fabric.BoryaCommands.resolveOwned;
 import static dev.borya.fabric.BoryaCommands.state;
 import static dev.borya.fabric.BoryaCommands.tell;
 import static net.minecraft.server.command.CommandManager.argument;
 import static net.minecraft.server.command.CommandManager.literal;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.borya.companion.Companion;
 import java.util.Map;
 import java.util.WeakHashMap;
-import net.minecraft.command.argument.UuidArgumentType;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.Leashable;
 import net.minecraft.entity.mob.MobEntity;
@@ -36,17 +36,18 @@ final class BoryaRecallCommand {
     private BoryaRecallCommand() {}
 
     static LiteralArgumentBuilder<ServerCommandSource> command() {
-        return literal("recall").then(argument("companion", UuidArgumentType.uuid())
-                .suggests(BoryaCommands::suggestOwned).executes(BoryaRecallCommand::recall));
+        return literal("recall").then(argument("companion", StringArgumentType.greedyString())
+                .suggests(BoryaCompanionIds::suggestOwned).executes(BoryaRecallCommand::recall));
     }
 
     private static int recall(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
         var source = context.getSource();
         var player = source.getPlayerOrThrow();
         var state = state(source);
-        var companion = owned(state, player.getUuid(), UuidArgumentType.getUuid(context, "companion"));
+        var companion = resolveOwned(state, player.getUuid(), StringArgumentType.getString(context, "companion"));
+        String modId = BoryaCompanionIds.requireModId(state.registry(), companion.id());
         return switch (recall(state, player, companion)) {
-            case RECALLED -> tell(source, "recalled", "Recalled %1$s · %2$s.", companion.name(), companion.id().toString());
+            case RECALLED -> tell(source, "recalled", "Recalled %1$s · %2$s.", companion.name(), modId);
             case PLAYER_UNAVAILABLE -> fail(source, "recall_player_unavailable",
                     "You must be alive and outside spectator mode to recall Borya.");
             case UNAVAILABLE -> fail(source, "recall_unavailable", "Borya must be alive and loaded before you can recall them.");

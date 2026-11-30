@@ -41,7 +41,6 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayNetworkHandler;
 import net.minecraft.server.network.ServerPlayerEntity;
 
@@ -281,7 +280,7 @@ final class BoryaSkillMenu {
         Result result = perform(registry, actor, request);
         var selected = registry.selected(actor)
                 .flatMap(value -> owned(registry, actor, value.companionId()))
-                .map(companion -> details(companion, costs));
+                .map(companion -> details(registry, companion, costs));
         int page = request.page();
         var criteria = new CompanionCard.Query(CompanionCard.Filter.MINE, filter, query, NameOrder.ASCENDING,
                 false, dimension, lowHealth);
@@ -364,11 +363,12 @@ final class BoryaSkillMenu {
     }
 
     private static Card card(CompanionCard card) {
-        return new Card(card.companionId(), card.name(), card.symbol());
+        return new Card(card.companionId(), card.modId(), card.name(), card.symbol());
     }
 
-    private static Details details(Companion companion, Map<String, Integer> costs) {
-        var card = new Card(companion.id(), companion.name(), companion.profile().appearance().symbol());
+    private static Details details(CompanionRegistry registry, Companion companion, Map<String, Integer> costs) {
+        var card = new Card(companion.id(), BoryaCompanionIds.requireModId(registry, companion.id()),
+                companion.name(), companion.profile().appearance().symbol());
         var ledger = companion.skills();
         var skills = costs.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .map(entry -> new Skill(entry.getKey(), entry.getValue(), ledger.unlockedSkills().contains(entry.getKey())))

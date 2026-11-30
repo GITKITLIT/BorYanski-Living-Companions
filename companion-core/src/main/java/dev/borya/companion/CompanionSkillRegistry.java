@@ -28,7 +28,7 @@ public final class CompanionSkillRegistry {
 
     public synchronized void register(CompanionSkillState state) {
         if (companions.putIfAbsent(state.companionId(), state) != null) {
-            throw new IllegalArgumentException("Companion already registered: " + state.companionId());
+            throw new IllegalArgumentException("Companion already registered");
         }
     }
 
@@ -41,7 +41,7 @@ public final class CompanionSkillRegistry {
             throw new IllegalArgumentException("Skill point grants must be positive");
         }
         var state = find(companionId)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown companion: " + companionId));
+                .orElseThrow(() -> new IllegalArgumentException("Unknown companion"));
         int balance = Math.addExact(state.availablePoints(), points);
         companions.put(companionId,
                 new CompanionSkillState(companionId, state.ownerId(), balance, state.unlockedSkills()));

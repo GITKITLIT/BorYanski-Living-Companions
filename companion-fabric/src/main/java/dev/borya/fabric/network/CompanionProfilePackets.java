@@ -1,11 +1,13 @@
 package dev.borya.fabric.network;
 
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.CompanionProfile;
 import dev.borya.companion.CompanionProfile.Appearance;
 import dev.borya.companion.CompanionProfile.Personality;
 import dev.borya.companion.CompanionProfile.Sex;
 import dev.borya.fabric.network.CompanionWheelPackets.EntityReference;
 import io.netty.handler.codec.DecoderException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.RegistryByteBuf;
@@ -23,10 +25,26 @@ public final class CompanionProfilePackets {
 
     public record Change(CompanionProfile expected, CompanionProfile updated) {}
 
-    public record ProfileView(UUID target, String name, CompanionProfile profile, Optional<EntityReference> portrait) {}
+    public record ProfileView(UUID target, String modId, String name, CompanionProfile profile,
+            Optional<EntityReference> portrait) {
+        public ProfileView {
+            Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(modId, "modId");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(profile, "profile");
+            Objects.requireNonNull(portrait, "portrait");
+            if (modId.length() > CompanionIds.MAX_ID_LENGTH || name.length() > 64) {
+                throw new IllegalArgumentException("Invalid companion profile view");
+            }
+        }
+
+        public ProfileView(UUID target, String name, CompanionProfile profile, Optional<EntityReference> portrait) {
+            this(target, "", name, profile, portrait);
+        }
+    }
 
     public record Request(UUID ticket, UUID target, Optional<Change> change) implements CustomPayload {
-        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "companion_profile_request_v1"));
+        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "companion_profile_request_v2"));
         public static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.of(Request::write, Request::read);
 
         private static Request read(RegistryByteBuf buf) {
@@ -54,15 +72,15 @@ public final class CompanionProfilePackets {
     }
 
     public record Reply(UUID ticket, Result result, Optional<ProfileView> view) implements CustomPayload {
-        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "companion_profile_reply_v1"));
+        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "companion_profile_reply_v2"));
         public static final PacketCodec<RegistryByteBuf, Reply> CODEC = PacketCodec.of(Reply::write, Reply::read);
 
         private static Reply read(RegistryByteBuf buf) {
             UUID ticket = buf.readUuid();
             var result = readEnum(buf, Result.values());
             var view = buf.readBoolean()
-                    ? Optional.of(new ProfileView(buf.readUuid(), buf.readString(64), readProfile(buf),
-                            EntityReference.readOptional(buf)))
+                    ? Optional.of(new ProfileView(buf.readUuid(), buf.readString(CompanionIds.MAX_ID_LENGTH),
+                            buf.readString(64), readProfile(buf), EntityReference.readOptional(buf)))
                     : Optional.<ProfileView>empty();
             return new Reply(ticket, result, view);
         }
@@ -73,6 +91,7 @@ public final class CompanionProfilePackets {
             buf.writeBoolean(view.isPresent());
             view.ifPresent(value -> {
                 buf.writeUuid(value.target());
+                buf.writeString(value.modId(), CompanionIds.MAX_ID_LENGTH);
                 buf.writeString(value.name(), 64);
                 writeProfile(buf, value.profile());
                 EntityReference.writeOptional(buf, value.portrait());

@@ -67,7 +67,8 @@ final class BoryaProfileMenu {
                 return error(request, Result.NO_ACCESS);
             }
         }
-        var view = new ProfileView(companion.id(), companion.name(), profile, portrait.apply(companion));
+        var view = new ProfileView(companion.id(), BoryaCompanionIds.requireModId(registry, companion.id()),
+                companion.name(), profile, portrait.apply(companion));
         return new Reply(request.ticket(), result, Optional.of(view));
     }
 

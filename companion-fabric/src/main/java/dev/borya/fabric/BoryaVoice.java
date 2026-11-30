@@ -148,7 +148,8 @@ final class BoryaVoice implements AutoCloseable {
                 && ServerPlayNetworking.canSend(player, Audio.ID);
         playing.put(turn, new Active(turn, player, companion, selection(player.getUuid()), now, discardText, supported));
         if (supported) {
-            ServerPlayNetworking.send(player, new Thinking(turn, companion.id(), companion.name()));
+            String modId = BoryaCompanionIds.requireModId(state.registry(), companion.id());
+            ServerPlayNetworking.send(player, new Thinking(turn, companion.id(), modId, companion.name()));
         }
     }
 
@@ -166,7 +167,8 @@ final class BoryaVoice implements AutoCloseable {
         var companion = active.speaker;
         if (!active.synchronizedClient) {
             playing.remove(turn);
-            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), reply), false);
+            String modId = BoryaCompanionIds.requireModId(state.registry(), companion.id());
+            player.sendMessage(CompanionDialoguePackets.caption(companion.name(), modId, reply), false);
             return;
         }
         var prefs = state.voice(companion.id());
@@ -179,8 +181,8 @@ final class BoryaVoice implements AutoCloseable {
         ServerPlayNetworking.send(player, new Caption(turn, companion.id(), reply,
                 synthesize ? DialogueTiming.remainingPauseMillis(active.acceptedAt, now) : 0, synthesize));
         if (METRICS) {
-            LOGGER.info("Borya dialogue ready turn={} companion={} sinceAcceptedMs={} expectSpeech={}",
-                    turn, companion.id(), TimeUnit.NANOSECONDS.toMillis(now - active.acceptedAt),
+            LOGGER.info("Borya dialogue ready turn={} modId={} sinceAcceptedMs={} expectSpeech={}",
+                    turn, BoryaCompanionIds.requireModId(state.registry(), companion.id()), TimeUnit.NANOSECONDS.toMillis(now - active.acceptedAt),
                     synthesize);
         }
         if (!synthesize || eligibleMeow(companion.id(), addressed, now)) {

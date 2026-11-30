@@ -12,6 +12,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.borya.companion.Companion;
 import dev.borya.companion.CompanionCard;
+import dev.borya.companion.CompanionIds;
 import dev.borya.companion.CompanionLives.Status;
 import dev.borya.companion.ai.AiProvider.Language;
 import dev.borya.companion.ai.AiRouter;
@@ -183,7 +184,7 @@ final class BoryaChat implements AutoCloseable {
         var target = state == null ? null : state.registry().selection(actor)
                 .flatMap(selection -> ownedTarget(player, selection.companionId())).orElse(null);
         if (target == null) {
-            ServerPlayNetworking.send(player, new CompanionVoiceSettingsPackets.Reply(Optional.empty(), "", false));
+            ServerPlayNetworking.send(player, new CompanionVoiceSettingsPackets.Reply(Optional.empty(), "", "", false));
             return;
         }
         var change = packet.update().orElse(null);
@@ -198,7 +199,8 @@ final class BoryaChat implements AutoCloseable {
         }
         var actual = state.voice(id);
         var values = new CompanionVoiceSettingsPackets.Values(id, actual.speech(), actual.meow(), actual.volume());
-        ServerPlayNetworking.send(player, new CompanionVoiceSettingsPackets.Reply(Optional.of(values), target.name(), saved));
+        ServerPlayNetworking.send(player, new CompanionVoiceSettingsPackets.Reply(Optional.of(values), target.name(),
+                BoryaCompanionIds.requireModId(state.registry(), id), saved));
     }
 
     private void updateConsent(ServerPlayerEntity player, int mask) {
@@ -305,17 +307,26 @@ final class BoryaChat implements AutoCloseable {
                                 && entity.squaredDistanceTo(player) <= RANGE * RANGE)
                 .stream().flatMap(body -> state.registry().findByEntity(body.getUuid()).stream())
                 .filter(companion -> companion.lives().status() == Status.ALIVE)
-                .map(companion -> new Candidate(companion, ChatAddress.score(words, companion.name())))
+                .map(companion -> new Candidate(companion, mentionScore(words, companion,
+                        BoryaCompanionIds.requireModId(state.registry(), companion.id()))))
                 .filter(candidate -> candidate.score() >= 0)
                 .sorted(Comparator.comparingInt(Candidate::score).thenComparing(candidate -> candidate.companion().id()))
                 .toList();
         if (matches.isEmpty()) {
             return;
         }
-        boolean exact = matches.getFirst().score() == 0;
-        var targets = matches.stream().filter(candidate -> !exact || candidate.score() == 0)
+        int best = matches.getFirst().score();
+        var targets = matches.stream().filter(candidate -> best > 1 || candidate.score() == best)
                 .limit(MAX_ANSWERS).map(Candidate::companion).toList();
         start(player, targets, line, true, true);
+    }
+
+    private static int mentionScore(String[] words, Companion companion, String modId) {
+        if (ChatAddress.score(words, modId) == 0) {
+            return 0;
+        }
+        int score = ChatAddress.score(words, companion.name());
+        return score < 0 ? -1 : score + 1;
     }
 
     private boolean start(ServerPlayerEntity player, List<Companion> targets, String line, boolean nearby,
@@ -438,19 +449,18 @@ final class BoryaChat implements AutoCloseable {
             return builder.buildFuture();
         }
         String prefix = ChatAddress.normalize(partial.startsWith("\"") ? partial.substring(1) : partial);
+        String idPrefix = CompanionIds.key(BoryaCompanionIds.suggestionPrefix(partial));
         var cards = ownedCards(player);
         for (var card : cards) {
             String name = ChatAddress.normalize(card.name());
             if (name.startsWith(prefix)) {
-                builder.suggest(escapeName(card.name()));
+                builder.suggest(BoryaCompanionIds.formatForCommand(card.name()));
+            }
+            if (CompanionIds.key(card.modId()).startsWith(idPrefix)) {
+                builder.suggest(BoryaCompanionIds.formatForCommand(card.modId()), Text.literal(card.name()));
             }
         }
         return builder.buildFuture();
-    }
-
-    private static String escapeName(String name) {
-        return name.codePoints().anyMatch(cp -> Character.isWhitespace(cp) || cp == '"' || cp == '\\' || cp == '\'')
-                ? "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : name;
     }
 
     private static int talk(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
@@ -463,16 +473,21 @@ final class BoryaChat implements AutoCloseable {
         if (service == null) {
             return tell(player, "busy");
         }
-        var cards = ownedCards(player);
-        String normalized = ChatAddress.normalize(request.name());
-        var matches = cards.stream().filter(card -> ChatAddress.normalize(card.name()).equals(normalized)).toList();
-        if (matches.size() > 1) {
-            return tell(player, "duplicate");
+        var state = BoryaWorldState.get(player.getServer()).orElse(null);
+        var byModId = state == null ? Optional.<UUID>empty()
+                : BoryaCompanionIds.resolve(state.registry(), request.name());
+        Companion target = byModId.flatMap(id -> ownedTarget(player, id)).orElse(null);
+        if (byModId.isEmpty()) {
+            var cards = ownedCards(player);
+            String normalized = ChatAddress.normalize(request.name());
+            var matches = cards.stream().filter(card -> ChatAddress.normalize(card.name()).equals(normalized)).toList();
+            if (matches.size() > 1) {
+                return tell(player, "duplicate");
+            }
+            if (matches.size() == 1) {
+                target = ownedTarget(player, matches.getFirst().companionId()).orElse(null);
+            }
         }
-        var chosen = matches.isEmpty() ? cards.stream()
-                .filter(card -> card.companionId().toString().equalsIgnoreCase(request.name())).findFirst()
-                : Optional.of(matches.getFirst());
-        var target = chosen.flatMap(card -> ownedTarget(player, card.companionId())).orElse(null);
         if (target == null) {
             return tell(player, "no_target");
         }

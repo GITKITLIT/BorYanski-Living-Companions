@@ -232,6 +232,10 @@ final class BoryaWorldState extends PersistentState {
         }
         var snapshot = CompanionSnapshotCodec.decode(nbt.getByteArray(PAYLOAD));
         var state = new BoryaWorldState(CompanionRegistry.restore(SKILL_COSTS, DEFAULT_LIVES, MAX_PER_OWNER, snapshot));
+        if (state.registry.idsMigrated()) {
+            // Companions saved before mod IDs received their permanent IDs on load; persist version 2 on next save.
+            state.markDirty();
+        }
         if (nbt.contains(REMOVED_ENTITIES)) {
             state.readRemovedEntities(nbt);
         }

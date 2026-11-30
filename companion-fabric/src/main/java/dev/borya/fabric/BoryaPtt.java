@@ -69,7 +69,11 @@ final class BoryaPtt implements AutoCloseable {
             return;
         }
         attempts.put(actor, new Attempt(player, request, selection, player.getServerWorld(), now, permitted));
-        ServerPlayNetworking.send(player, new State(request, Optional.of(new Target(companion.id(), companion.name()))));
+        String modId = BoryaWorldState.get(player.getServer())
+                .map(state -> BoryaCompanionIds.requireModId(state.registry(), companion.id()))
+                .orElse("");
+        ServerPlayNetworking.send(player,
+                new State(request, Optional.of(new Target(companion.id(), modId, companion.name()))));
     }
 
     void audio(ServerPlayerEntity player, AudioInput packet) {

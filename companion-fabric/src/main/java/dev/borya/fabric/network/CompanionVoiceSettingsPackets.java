@@ -1,5 +1,6 @@
 package dev.borya.fabric.network;
 
+import dev.borya.companion.CompanionIds;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.RegistryByteBuf;
@@ -30,7 +31,7 @@ public final class CompanionVoiceSettingsPackets {
     }
 
     public record Request(Optional<Values> update) implements CustomPayload {
-        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "voice_settings_request_v1"));
+        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "voice_settings_request_v2"));
         public static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.of((packet, buf) -> {
             buf.writeBoolean(packet.update().isPresent());
             packet.update().ifPresent(value -> value.encode(buf));
@@ -39,15 +40,16 @@ public final class CompanionVoiceSettingsPackets {
         @Override public Id<Request> getId() { return ID; }
     }
 
-    public record Reply(Optional<Values> settings, String name, boolean saved) implements CustomPayload {
-        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "voice_settings_reply_v1"));
+    public record Reply(Optional<Values> settings, String name, String modId, boolean saved) implements CustomPayload {
+        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "voice_settings_reply_v2"));
         public static final PacketCodec<RegistryByteBuf, Reply> CODEC = PacketCodec.of((packet, buf) -> {
             buf.writeBoolean(packet.settings().isPresent());
             packet.settings().ifPresent(value -> value.encode(buf));
             buf.writeString(packet.name(), 64);
+            buf.writeString(packet.modId(), CompanionIds.MAX_ID_LENGTH);
             buf.writeBoolean(packet.saved());
         }, buf -> new Reply(buf.readBoolean() ? Optional.of(Values.decode(buf)) : Optional.empty(),
-                buf.readString(64), buf.readBoolean()));
+                buf.readString(64), buf.readString(CompanionIds.MAX_ID_LENGTH), buf.readBoolean()));
 
         @Override public Id<Reply> getId() { return ID; }
     }

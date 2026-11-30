@@ -29,6 +29,7 @@ public final class CompanionSnapshotCodec {
     private static final TypeAdapter<Map<UUID, UUID>> SELECTIONS = GSON.getAdapter(new TypeToken<Map<UUID, UUID>>() {});
     private static final TypeAdapter<Map<UUID, Set<UUID>>> FAVORITES =
             GSON.getAdapter(new TypeToken<Map<UUID, Set<UUID>>>() {});
+    private static final TypeAdapter<CompanionIds.State> IDS = GSON.getAdapter(CompanionIds.State.class);
 
     private CompanionSnapshotCodec() {}
 
@@ -51,6 +52,7 @@ public final class CompanionSnapshotCodec {
             Map<UUID, UUID> selections = null;
             Boolean legacyImported = null;
             Map<UUID, Set<UUID>> favorites = Map.of();
+            CompanionIds.State ids = null;
             var fields = new HashSet<String>();
             input.beginObject();
             while (input.hasNext()) {
@@ -64,6 +66,7 @@ public final class CompanionSnapshotCodec {
                     case "selections" -> selections = SELECTIONS.read(input);
                     case "legacySkillsImported" -> legacyImported = input.nextBoolean();
                     case "favorites" -> favorites = FAVORITES.read(input);
+                    case "ids" -> ids = input.peek() == JsonToken.NULL ? skipNull(input) : IDS.read(input);
                     default -> input.skipValue();
                 }
             }
@@ -72,11 +75,16 @@ public final class CompanionSnapshotCodec {
                     || selections == null || legacyImported == null) {
                 throw new IllegalArgumentException("Incomplete companion snapshot");
             }
-            return new CompanionRegistry.Snapshot(version, companions, selections, legacyImported, favorites);
+            return new CompanionRegistry.Snapshot(version, companions, selections, legacyImported, favorites, ids);
         } catch (IOException | RuntimeException error) {
             // A world can contain private player text. Do not put parsing errors with values into the game log.
             throw new IllegalArgumentException("Invalid companion snapshot payload");
         }
+    }
+
+    private static CompanionIds.State skipNull(JsonReader input) throws IOException {
+        input.nextNull();
+        return null;
     }
 
     private static final class OptionalFactory implements TypeAdapterFactory {

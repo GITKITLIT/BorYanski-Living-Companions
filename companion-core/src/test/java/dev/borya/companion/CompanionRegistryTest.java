@@ -48,7 +48,8 @@ final class CompanionRegistryTest {
         assertEquals(Set.of(COMBAT), firstState.skills().unlockedSkills());
         assertEquals(second, restored.find(second.id()).orElseThrow());
 
-        var duplicate = new CompanionRegistry.Snapshot(registry.snapshot().version(), List.of(first, first), Map.of(), false);
+        var duplicate = new CompanionRegistry.Snapshot(registry.snapshot().version(), List.of(first, first), Map.of(), false,
+                Map.of(), registry.snapshot().ids());
         assertThrows(IllegalArgumentException.class, () -> CompanionRegistry.restore(COSTS, DEFAULT_POLICY, 2, duplicate));
     }
 
@@ -235,8 +236,9 @@ final class CompanionRegistryTest {
         var restored = restore(registry);
         assertEquals(profile, restored.find(first.id()).orElseThrow().profile());
         assertEquals(second.profile(), restored.find(second.id()).orElseThrow().profile());
-        assertEquals(List.of("A"), restored.list(bob, CompanionCard.Filter.ALL, first.id().toString(), 0, 10)
+        assertEquals(List.of("A"), restored.list(bob, CompanionCard.Filter.ALL, restored.modId(first.id()).orElseThrow(), 0, 10)
                 .stream().map(CompanionCard::symbol).toList());
+        assertTrue(restored.list(bob, CompanionCard.Filter.ALL, first.id().toString(), 0, 10).isEmpty());
     }
 
     @Test

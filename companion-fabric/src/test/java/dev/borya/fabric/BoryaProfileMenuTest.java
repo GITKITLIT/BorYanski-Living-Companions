@@ -47,6 +47,7 @@ final class BoryaProfileMenuTest {
         assertTrue(registry.select(owner, first));
         var view = submit(owner, first, null);
         assertEquals(Result.VIEWED, view.result());
+        assertEquals("Боря1", view.view().orElseThrow().modId());
         assertEquals(ORIGINAL, view.view().orElseThrow().profile());
         assertEquals(Result.NO_ACCESS, submit(owner, second, new Change(ORIGINAL, UPDATED)).result());
         assertTrue(submit(other, first, null).view().isEmpty());
@@ -82,7 +83,9 @@ final class BoryaProfileMenuTest {
                     companion -> Optional.of(new EntityReference(27, UUID.randomUUID())));
             buffer.clear();
             Reply.CODEC.encode(buffer, result);
-            assertEquals(result, Reply.CODEC.decode(buffer));
+            var decoded = Reply.CODEC.decode(buffer);
+            assertEquals(result, decoded);
+            assertEquals("Боря1", decoded.view().orElseThrow().modId());
             assertFalse(buffer.isReadable());
 
             buffer.clear();
