@@ -48,3 +48,5 @@ Cloud First 2 с `a392a1b` добавил администрацию через 
 Cloud First 3 в `6fd5e41` подключил контракт постоянных ID. Актуальная сборка и проверки — [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
 
 Для текущей сборки Cloud First 4, истории экспериментов и оставшихся критериев используй [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
+
+Cloud First 5 и его проверенный JAR записаны в [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md). Для цены оператор задаёт оценку на вызов, состояние расхода видно в F8.
