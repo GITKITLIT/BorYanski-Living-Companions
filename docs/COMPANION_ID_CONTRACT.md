@@ -1,8 +1,9 @@
 # Контракт постоянных модовых ID Бори (`COMPANION-ID`)
 
-Ветка: `feature/night-companion-id` (база: `codex/b14-stt-ptt` @ `30d131508ff1cc4ba969105fcb5715edd5851125`).  
+Ветка: `feature/night-companion-id` (проверочная версия `0.2.0-alpha.3-id.1`, база: `codex/b14-stt-ptt` @ `30d131508ff1cc4ba969105fcb5715edd5851125`).  
 Ядро: `companion-core/.../CompanionIds.java`, интеграция в `CompanionRegistry.java`, `CompanionSnapshotCodec.java`, `CompanionCard.java`.  
-Fabric/сервер: `companion-fabric/.../BoryaCompanionIds.java`, `BoryaCommandConfirmation.java`, пакеты и клиентский слой отображения.
+Fabric/сервер: `companion-fabric/.../BoryaCompanionIds.java`, `BoryaCommandConfirmation.java`, пакеты и клиентский слой отображения.  
+План слияния и разбор конфликтов с параллельными ветками: [INTEGRATION.ID.md](../INTEGRATION.ID.md).
 
 ---
 
@@ -40,7 +41,8 @@ Fabric/сервер: `companion-fabric/.../BoryaCompanionIds.java`, `BoryaComman
 - Единый монотонный 64-битный счётчик на мир (`lastIssued`). Повторное использование номеров или ID невозможно (включая удаление, отказ при создании или перезапуск).
 - Защита от коллизии склейки (`Botya1` + `2` vs `Botya` + `12`): если собранный ID совпадает по нормализованному ключу с активным или списанным (`retired`) ID, счётчик продвигается до свободного номера (`Botya1` → `Botya13` и т.п.).
 - Переименование, гибель, возрождение, передача другому владельцу, отпускание на волю, смена измерения, усыновлённые дети и рестарт сервера **не меняют** `modId`.
-- Повреждённые реестры v2 (отстающий счётчик, пропуски в `ids`, дубликаты, управляющие символы, ведущие нули, пробел перед суффиксом, пересечение с `retired`, `base > 64`) отвергаются с `IllegalArgumentException` вместо тихого сброса нумерации.
+- Защита от подмены невидимыми Unicode-символами: `Companion.normalizeName` отвергает управляющие и невидимые/bidi-символы (`\u200B`, `\uFEFF`, `\u202E`, `\u00AD` и др., сохраняя `\u200D` ZWJ и `\uFE0F` для эмодзи); `CompanionIds.collapse` очищает их при нормализации `resolve`.
+- Повреждённые реестры v2 (отстающий счётчик, пропуски в `ids`, дубликаты, управляющие или невидимые символы, ведущие нули, пробел перед суффиксом, пересечение с `retired`, `base > 64`) отвергаются с `IllegalArgumentException` без раскрытия внутренних UUID в сообщении.
 
 ---
 
@@ -63,7 +65,7 @@ Fabric/сервер: `companion-fabric/.../BoryaCompanionIds.java`, `BoryaComman
   4. целевому компаньону (`companionId`),
   5. ожидаемому состоянию (снимку навыков / контрольной сумме legacy-импорта / `offerId`),
   6. времени жизни (`ttlTicks = 600` по умолчанию, защита от отката тиков и истечения `>= expiresAt`).
-- Проверка токена выполняется в постоянном времени (`MessageDigest.isEqual`); токен одноразовый. Для `TRANSFER_ACCEPT` / `TRANSFER_DECLINE` использование одной кнопки инвалидирует парную кнопку этого предложения.
+- Проверка токена выполняется в постоянном времени (`MessageDigest.isEqual`); токен одноразовый. Для `TRANSFER_ACCEPT` / `TRANSFER_DECLINE` использование одной кнопки инвалидирует парную кнопку этого предложения. При превышении квоты игрока (`64`) или глобального лимита (`1024`) применяется квотированное FIFO-вытеснение без сброса токенов других игроков.
 
 ---
 
@@ -97,4 +99,4 @@ Fabric/сервер: `companion-fabric/.../BoryaCompanionIds.java`, `BoryaComman
    - Локализационные ключи для опции ID: `screen.boryansk.hud.display_id.mod_id`, `screen.boryansk.hud.display_id.alias`, `screen.boryansk.hud.display_id.hidden` (`display_id.uuid` удалён).
 2. **Cloud-ветка (`feature/night-cloud-api`)**:
    - Для внешней/облачной адресации компаньонов и логов используйте `(worldKey/context, modId)` вместо внутреннего `UUID` там, где идентификатор может попасть к пользователю или во внешний промпт/UI.
-   - `BoryaVoice` уже передаёт `modId` в `Thinking` и fallback-подписи.
+   - В ветке `origin/feature/night-cloud-api` (`f6e2956`) в `CompanionVoiceSettingsPackets.Reply` и `BoryaApiVoiceSettingsScreen` добавьте `modId`, а в `BoryaPtt`/`BoryaVoice`/`BoryaVoicePlayback`/`BoryaChat` объедините изменения по инструкции в [INTEGRATION.ID.md](../INTEGRATION.ID.md).
