@@ -506,3 +506,16 @@ Cloud First 3: постоянные ID интегрированы из ветк�
 Cloud First 4: расход и диагностические статусы по трём этапам. На стенде повторён весь опциональный локальный маршрут без облачных согласий. 124 JUnit. [Результаты](HANDOFF.CLOUD.md)
 
 Cloud First 5: атомарный денежный резерв по облачным стадиям, общий лимит игрового TTS и образца, 126 JUnit и приёмка исчерпания через SSH и Minecraft. [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md)
+
+## Единый стенд Kaggle QA Lab и FULL-QA — 30 ноября 2026 года
+
+В ветке `integration/kaggle-qa-lab` развёрнут переносимый стенд [tools/qa/kaggle/](tools/qa/kaggle/__init__.py) и приватный Kaggle Notebook **`BorYanski — Minecraft QA Lab`** (<https://www.kaggle.com/code/mrchops/boryanski-minecraft-qa-lab>, Version #1 Quick Save, Visibility: `Private`) для сборки `0.2.0-alpha.3-integrated.1` (`integration/night-id-cloud` @ `dc591d94b39ca8a248a995cbba637550b4f11732`, SHA-256 `95fcd8ca0610fc99c69a0ad450400260a93350c22a7ac85fec264da5b2d00ee6`). Окружение Kaggle: Ubuntu/Linux x86_64, 4 vCPU, `32098 MB RAM`, OpenJDK `21.0.12.1`, Python `3.13.18`, `Xvfb`, Mesa `llvmpipe`, `PulseAudio`, `ffmpeg`, `Minecraft 1.21.1`, `Fabric Loader 0.20.1`, `Fabric API 0.116.15+1.21.1`, `MCPFabric 1.0.1`.
+
+| Прогон / проверка | Состояние | Фактический результат |
+|---|---|---|
+| Локальные unit-тесты `test_kaggle_qa_lab.py` | PASS | **5/5 OK** (`compliance`, loopback HTTP-заглушки + synthetic WAV, PNG/diff/strip, `run_id` изоляция + `save_migration`, `build_notebook` + `detect_release_jar`). |
+| Kaggle `cloud_stubs` (`20261130T085002Z-dc591d9-5116dd`) | PASS (4/4) | `live_gui_probe` PASS (`1280x720`, S2: `M=0.766`, `F8=0.878`, `G=0.756`), `gradle_core` PASS, `cloud_voice_ptt` PASS (5 HTTP-заглушек + HTTP 429, `raw_uuid_leaked=False`), `gui_matrix` PASS (`ru_ru` `1280x720` S2 + `en_us` `1920x1080` S3); `avg_mspt=29.0`, `p95_mspt=65.9`, `tps=20.0`. |
+| Kaggle `full_qa` (`20261130T120906Z-dc591d9-88da57`) | PASS (6/11, 0 FAIL, 5 BLOCKED) | `live_gui_probe` PASS (`M=0.854`, `F8=0.938`, `G=0.956`, `J`/`V`, strip-полоса), `gradle_core` PASS (включая `:companion-core:test`, `:companion-fabric:test`, `:tooling-smoke:test`, `:tooling-smoke:runBoryaGameTest`), `save_migration` PASS, `gui_matrix` PASS (`ru_ru` `1280x720` S2 + `en_us` `1920x1080` S3: `M=0.869`, `G=0.851`, `F8=0.923`), `cloud_voice_ptt` PASS (5 HTTP-заглушек + HTTP 429, `raw_uuid_leaked=False`, `secret_leaked=False`), `dual_client_loopback` PASS (`BoryaQA1` + `BoryaQA2` на `127.0.0.1:25578`, `avg_mspt=32.6`, `p95_mspt=61.4`, `tps=20.0`, RSS сервер `1081.3 MB`, клиенты `1320.1`/`1343.6 MB`). |
+| Сценарии с `mcfriend-1.0.0.jar` (`mod_ids`, `multi_borya_skills`, `lives_revival`, `commands_matrix`, `multiplayer_perf`) | BLOCKED | Режим `companion-only` без закрытого `mcfriend-1.0.0.jar`; проверка fail-closed защиты команд на живом сервере выполнена. |
+
+Инструкции по запуску на Kaggle и на отдельном Linux-сервере: [docs/KAGGLE_QA_LAB.md](docs/KAGGLE_QA_LAB.md) · [docs/QA_SCENARIOS.md](docs/QA_SCENARIOS.md) · [HANDOFF.QA.md](HANDOFF.QA.md).

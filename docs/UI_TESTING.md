@@ -262,3 +262,19 @@ Minecraft 1.21.1, Linux/Xvfb, окно 1200×760, отдельный мир со
 ### Денежный резерв в Cloud 5
 
 На `f122d48` оператор ввёл лимит через F8 по SSH. Проверены отображение исчерпанного резерва на `en_us`/2 и прежнего резерва после смены лимита на `ru_ru`/3. На обеих локалях поля отделены от кнопок. [Скриншоты](evidence/cloud-first/#денежный-резерв-в-cloud-5)
+
+## Интегрированная сборка `0.2.0-alpha.3-integrated.1` в Kaggle QA Lab — 30 ноября 2026
+
+Среда: приватный Kaggle Notebook `BorYanski — Minecraft QA Lab`, Minecraft `1.21.1`, Fabric Loader `0.20.1`, Fabric API `0.116.15+1.21.1`, MCPFabric `1.0.1`, OpenJDK `21.0.12.1`, `Xvfb` + Mesa `llvmpipe`, режим `companion-only` (выделенный сервер `127.0.0.1:25578`, JAR `boryansk-living-companions-0.2.0-alpha.3-integrated.1.jar`, SHA-256 `95fcd8ca0610fc99c69a0ad450400260a93350c22a7ac85fec264da5b2d00ee6`, прогон FULL-QA `20261130T120906Z-dc591d9-88da57`, базовый `cloud_stubs` `20261130T085002Z-dc591d9-5116dd`).
+
+- **`ru_ru`, `1280x720`, GUI Scale 2**:
+  - Живой 3D-спавн (`non_black_ratio=0.9948`) без чёрного кадра и рамок.
+  - Экран `M` (`02_center_m`, `chg=0.854`): тёмная панель, каменные кнопки «Каталог», «Обновить», «Готово», индикатор ожидания ответа сервера (так как в `companion-only` нет сущности `mcfriend`).
+  - Экран `F8` (`03_api_f8`, `chg=0.938`): заголовок «ИИ и API», активная вкладка `STT` (золото), кнопки «Облако» / «Обл. профиль» / `GROQ_WHISPER` / «Включён», поля «Адрес» (`http://127.0.0.1:46307/openai/v1/audio/transcriptions`), «Модель» (`whisper-large-v3-turbo`), «Ключ» (`Новый ключ`, без утечки секрета), «Язык» (`ru`), «Очистить ключ»; перекрытий полей нет.
+  - Колесо `G` (`04_wheel_g`, `chg=0.956`), `J` HUD + `V` PTT и strip-полоса из 8 кадров анимации подтверждены; видео и кадры сохранены в `qa_runs/<RUN_ID>/`.
+- **`en_us`, `1920x1080`, GUI Scale 3**:
+  - После перезапуска клиента окно `1920x1080` захвачено по фактической геометрии X11 без чёрных полей (`M` `chg=0.869`, `G` `chg=0.851`, `F8` `chg=0.923`).
+  - В `F8` пройдены все 5 запросов к HTTP-заглушкам (`/openai/v1/models`, `/v1/models`, `/v2/voices`, `/v1/user/subscription`), проверка инъекции HTTP 429 (в интерфейсе явно отрисовано `HTTP 429 · 24 ms · results: 0`), вкладка `TTS` (`ELEVENLABS`, `eleven_multilingual_v2`, `voice_borya_ru`) и вкладка `Limits` (`API / Lists`, `Usage` / `Checking...`, `Connection`). Элементы не перекрываются, длинные UUID и секреты не раскрываются.
+- **Два клиента на одном выделенном сервере (`BoryaQA1` `1920x1080` + `BoryaQA2` `1280x720`)**:
+  - Оба окна подняты и сняты раздельно по `_NET_WM_PID` (`dual_client1`, `dual_client2`); в чате `BoryaQA1` читается `[Server] BORYA_QA_DUAL_READY_0facc2`, оба клиента отрисовывают 3D-мир и хотбар.
+  - Экраны оригинала (`K`, `R`, сущность `mcfriend:borya`) в `companion-only` не тестировались (`BLOCKED` без закрытого `mcfriend-1.0.0.jar`). [Подробности](../HANDOFF.QA.md)

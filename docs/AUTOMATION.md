@@ -1,5 +1,7 @@
 # Автоматизация
 
+Для облачного (приватный Kaggle CPU) и переносимого Linux-стенда также доступен единый оркестратор [tools/qa/kaggle/](../tools/qa/kaggle/__init__.py) и [BorYanski_QA_Lab.ipynb](../BorYanski_QA_Lab.ipynb). См. [инструкцию Kaggle QA Lab](KAGGLE_QA_LAB.md) и [каталог сценариев](QA_SCENARIOS.md).
+
 ## B14, голосовой ввод
 
 GitHub Actions собирает JAR и запускает JUnit на Java 21. Отдельное задание передаёт синтезированный русский WAV в локальный Vosk и измеряет время HTTP-вызова при отключённой внешней сети.

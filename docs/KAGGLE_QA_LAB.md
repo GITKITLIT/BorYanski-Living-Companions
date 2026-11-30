@@ -25,21 +25,29 @@
 
 ---
 
-## 2. Настройка одного канонического Notebook в Kaggle (P1 / P8)
+## 2. Канонический приватный Notebook в Kaggle и инструкция для команды (P1 / P8)
 
-1. Загрузите [BorYanski_QA_Lab.ipynb](../BorYanski_QA_Lab.ipynb) через Kaggle Web UI (**Code → New Notebook → File → Import Notebook**) и задайте точное название:
-   **`BorYanski — Minecraft QA Lab`**
-2. В настройках Notebook (**Settings** справа):
+- **Название Notebook**: **`BorYanski — Minecraft QA Lab`** (**Private**, Quick Save Version #1 с сохранённым отчётом FULL-QA).
+- **URL в Kaggle**: <https://www.kaggle.com/code/mrchops/boryanski-minecraft-qa-lab> (редактор: `/edit`, внутренний slug после создания: `notebookcf127e5cc2`).
+- **Канонический шаблон в GitHub**: [BorYanski_QA_Lab.ipynb](../BorYanski_QA_Lab.ipynb) на ветке `integration/kaggle-qa-lab` (при каждом запуске Ячейка 1 сама подтягивает `origin/integration/kaggle-qa-lab` в `qa_harness`, а тестируемый мод — в изолированный `mod_under_test`).
+
+1. Чтобы обновить шаблон или воссоздать Notebook с нуля: загрузите [BorYanski_QA_Lab.ipynb](../BorYanski_QA_Lab.ipynb) через **File → Import Notebook** в **один приватный** Notebook с точным названием **`BorYanski — Minecraft QA Lab`**.
+2. Настройки Notebook (**Settings** справа):
    - **Sharing / Visibility**: обязательно **Private** (никогда не публикуйте публично и не встраивайте пароли/токены).
-   - **Collaborators (P8)**: выдавайте доступ разработчикам и агентам через официальное меню **Share → Collaborators** в Kaggle (read/edit только доверенным участникам).
-   - **Accelerator**: **None (CPU)** для базовых проверок.
-   - **Internet**: **On** (для клонирования вашей ветки GitHub, Gradle и официального манифеста Mojang/Fabric; требует подтверждения телефона в аккаунте Kaggle).
+   - **Collaborators (P8)**: выдавайте доступ разработчикам и агентам исключительно через меню **Share → Collaborators** в Kaggle (read/edit только доверенным участникам).
+   - **Accelerator**: **None (CPU)** (`4 vCPU`, `32098 MB RAM`, `19.5 GiB /kaggle/working`, рендеринг через `Xvfb` + Mesa `llvmpipe`). GPU на Kaggle ограничен недельной квотой и не требуется для GUI/HUD/пакетов/MSPT.
+   - **Internet**: **On** (для клонирования ветки GitHub, Gradle и официального манифеста Mojang/Fabric; требует подтверждения телефона в аккаунте Kaggle).
 3. Параметры запуска в первой кодовой ячейке (без привязки к одной версии):
-   - `BRANCH`, `COMMIT_SHA` или `PREBUILT_JAR_PATH`
-   - `ORIGINAL_JAR_PATH`, `AUTHORIZE_ORIGINAL_JAR`
+   - `BRANCH`, `COMMIT_SHA` или `PREBUILT_JAR_PATH` (если `PREBUILT_JAR_PATH == ""` и `BUILD_FROM_SOURCE == False`, `detect_release_jar()` автоматически выбирает JAR по `borya_version` / `mod_version` в `gradle.properties`)
+   - `ORIGINAL_JAR_PATH`, `AUTHORIZE_ORIGINAL_JAR` (держите `ORIGINAL_JAR_PATH = ""`, `False` для режима `companion-only`; закрытый `mcfriend-1.0.0.jar` в Git/публичные датасеты не загружать)
    - `SCENARIO` (`smoke`, `ids_migration`, `cloud_stubs`, `gui_matrix`, `multiplayer`, `performance`, `full_qa`)
-   - `MINECRAFT_LANG` (`ru_ru`, `en_us`, `both`), `RESOLUTION`, `GUI_SCALE`
-   - `CLIENT_COUNT` (`0`, `1`, `2`), `CHECK_MODE`, `COMPARE_BASELINE_RUN_ID`, `ACCEPT_MINECRAFT_EULA`
+   - `MINECRAFT_LANG` (`ru_ru`, `en_us`, `both`), `RESOLUTION` (`1280x720`, `1200x760`, `1920x1080`), `GUI_SCALE` (`2`, `3`)
+   - `CLIENT_COUNT` (`0`, `1`, `2`), `CHECK_MODE`, `COMPARE_BASELINE_RUN_ID`, `ACCEPT_MINECRAFT_EULA = True`
+4. **Рекомендация для агентов при запуске с нуля (`Persistence: No persistence`)**:
+   - Для быстрого дымового + облачного/UI-прогона оставьте `SCENARIO = "cloud_stubs"`, `CLIENT_COUNT = 1`.
+   - Для полного цикла с Gradle/GameTest и двумя одновременными клиентами задайте `SCENARIO = "full_qa"`, `CLIENT_COUNT = 2` (или вставьте временную ячейку `os.environ["BORYA_QA_SCENARIO"] = "full_qa"; os.environ["BORYA_QA_CLIENTS"] = "2"` перед Ячейкой 1 и удалите её после прогона).
+   - Поскольку по умолчанию Persistence выключен, при визуальном сравнении `COMPARE_BASELINE_RUN_ID` указывайте `RUN_ID` из текущей сессии (или с включённой File Persistence).
+   - Подтверждённый контрольный прогон FULL-QA в Kaggle: `20261130T120906Z-dc591d9-88da57` (**6 PASS / 0 FAIL / 5 BLOCKED** в `companion-only`; `avg_mspt=32.6`, `p95_mspt=61.4`, `tps=20.0`, 5 вызовов заглушек без утечек UUID/секретов). Подробности в [HANDOFF.QA.md](../HANDOFF.QA.md).
 
 ---
 

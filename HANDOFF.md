@@ -50,3 +50,7 @@ Cloud First 3 в `6fd5e41` подключил контракт постоянн�
 Для текущей сборки Cloud First 4, истории экспериментов и оставшихся критериев используй [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
 
 Cloud First 5 и его проверенный JAR записаны в [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md). Для цены оператор задаёт оценку на вызов, состояние расхода видно в F8.
+
+## Единый стенд тестирования Kaggle QA Lab и переносимый Linux QA
+
+Для воспроизводимого запуска настоящих графических клиентов Minecraft 1.21.1, loopback HTTP-заглушек, матрицы `RU/EN` + `Scale 2/3` и двойного клиента используйте ветку `integration/kaggle-qa-lab`, канонический Notebook [BorYanski_QA_Lab.ipynb](BorYanski_QA_Lab.ipynb) (приватный в Kaggle: `BorYanski — Minecraft QA Lab`) и переносимый CLI [tools/qa/kaggle/](tools/qa/kaggle/__init__.py). Подробные инструкции, правила Kaggle и результаты FULL-QA `0.2.0-alpha.3-integrated.1` (`6 PASS / 0 FAIL / 5 BLOCKED`) зафиксированы в [docs/KAGGLE_QA_LAB.md](docs/KAGGLE_QA_LAB.md), [docs/QA_SCENARIOS.md](docs/QA_SCENARIOS.md) и [HANDOFF.QA.md](HANDOFF.QA.md).
