@@ -240,8 +240,8 @@ final class BoryaVoicePlayback {
         if (METRICS) {
             for (var turn : turns.values()) {
                 if (!turn.shown) {
-                    LOGGER.info("Borya dialogue cancelled turn={} companion={}", turn.request.turn(),
-                            turn.request.companion());
+                    LOGGER.info("Borya dialogue cancelled turn={} modId={}", turn.request.turn(),
+                            turn.request.modId());
                 }
             }
         }

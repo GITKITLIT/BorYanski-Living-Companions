@@ -1,6 +1,7 @@
 package dev.borya.fabric.network;
 
 import dev.borya.companion.CompanionIds;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.RegistryByteBuf;
@@ -13,6 +14,7 @@ public final class CompanionVoiceSettingsPackets {
 
     public record Values(UUID companion, boolean speech, boolean meow, int volume) {
         public Values {
+            Objects.requireNonNull(companion, "companion");
             if (volume < 0 || volume > 100) {
                 throw new IllegalArgumentException("Invalid voice volume");
             }
@@ -37,6 +39,10 @@ public final class CompanionVoiceSettingsPackets {
             packet.update().ifPresent(value -> value.encode(buf));
         }, buf -> new Request(buf.readBoolean() ? Optional.of(Values.decode(buf)) : Optional.empty()));
 
+        public Request {
+            Objects.requireNonNull(update, "update");
+        }
+
         @Override public Id<Request> getId() { return ID; }
     }
 
@@ -50,6 +56,15 @@ public final class CompanionVoiceSettingsPackets {
             buf.writeBoolean(packet.saved());
         }, buf -> new Reply(buf.readBoolean() ? Optional.of(Values.decode(buf)) : Optional.empty(),
                 buf.readString(64), buf.readString(CompanionIds.MAX_ID_LENGTH), buf.readBoolean()));
+
+        public Reply {
+            Objects.requireNonNull(settings, "settings");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(modId, "modId");
+            if (name.length() > 64 || modId.length() > CompanionIds.MAX_ID_LENGTH) {
+                throw new IllegalArgumentException("Invalid voice settings reply");
+            }
+        }
 
         @Override public Id<Reply> getId() { return ID; }
     }
