@@ -3,7 +3,8 @@ package dev.borya.fabric;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -27,12 +28,13 @@ final class BoryaCommandConfirmation {
     static final long DEFAULT_VALID_TICKS = 600;
     private static final int TOKEN_LENGTH = 16;
     private static final int MAX_PENDING = 1_024;
+    private static final int MAX_PENDING_PER_ACTOR = 64;
     private static final char[] ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".toCharArray();
     private static final Object CONSOLE_SESSION = new Object();
     private static final UUID CONSOLE_ACTOR = new UUID(0, 0);
 
     private final SecureRandom random = new SecureRandom();
-    private final Map<Slot, Pending> pending = new HashMap<>();
+    private final Map<Slot, Pending> pending = new LinkedHashMap<>();
 
     synchronized String issue(ServerPlayerEntity player, Operation operation, UUID companionId, Object payload,
             long tick, long ttlTicks) {
@@ -91,14 +93,40 @@ final class BoryaCommandConfirmation {
             throw new IllegalArgumentException("Invalid confirmation lifetime");
         }
         pruneExpired(tick);
-        if (pending.size() >= MAX_PENDING) {
-            pending.clear();
+        var key = slot(actorId, operation, companionId);
+        pending.remove(key);
+        enforceActorQuota(actorId);
+        while (pending.size() >= MAX_PENDING) {
+            Iterator<Slot> iterator = pending.keySet().iterator();
+            if (!iterator.hasNext()) {
+                break;
+            }
+            iterator.next();
+            iterator.remove();
         }
         long expiresAt = tick > Long.MAX_VALUE - ttlTicks ? Long.MAX_VALUE : tick + ttlTicks;
         String token = generateToken();
-        pending.put(slot(actorId, operation, companionId),
-                new Pending(token, session, companionId, payload, tick, expiresAt));
+        pending.put(key, new Pending(token, session, companionId, payload, tick, expiresAt));
         return token;
+    }
+
+    private void enforceActorQuota(UUID actorId) {
+        int count = 0;
+        for (Slot slot : pending.keySet()) {
+            if (slot.actorId().equals(actorId)) {
+                count++;
+            }
+        }
+        if (count < MAX_PENDING_PER_ACTOR) {
+            return;
+        }
+        Iterator<Slot> iterator = pending.keySet().iterator();
+        while (iterator.hasNext() && count >= MAX_PENDING_PER_ACTOR) {
+            if (iterator.next().actorId().equals(actorId)) {
+                iterator.remove();
+                count--;
+            }
+        }
     }
 
     private <T> Optional<T> consumeInternal(UUID actorId, Object session, Operation operation, UUID companionId,

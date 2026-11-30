@@ -133,8 +133,24 @@ public final class BoryaCompanionIds {
         if (remaining == null || remaining.isEmpty()) {
             return "";
         }
-        if (remaining.charAt(0) == '"' || remaining.charAt(0) == '\'') {
-            return remaining.substring(1);
+        char first = remaining.charAt(0);
+        if (first == '"' || first == '\'') {
+            var unescaped = new StringBuilder(remaining.length());
+            boolean escaped = false;
+            for (int index = 1; index < remaining.length(); index++) {
+                char c = remaining.charAt(index);
+                if (escaped) {
+                    unescaped.append(c);
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == first) {
+                    break;
+                } else {
+                    unescaped.append(c);
+                }
+            }
+            return unescaped.toString();
         }
         return remaining;
     }

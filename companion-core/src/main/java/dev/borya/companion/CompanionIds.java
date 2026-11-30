@@ -193,6 +193,9 @@ public final class CompanionIds {
         for (int index = 0; index < normalized.length(); ) {
             int cp = normalized.codePointAt(index);
             index += Character.charCount(cp);
+            if (isInvisibleFormat(cp)) {
+                continue;
+            }
             if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) {
                 pendingSpace = out.length() > 0;
             } else {
@@ -204,6 +207,13 @@ public final class CompanionIds {
             }
         }
         return out.toString();
+    }
+
+    static boolean isInvisibleFormat(int cp) {
+        return cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp == 0x180E
+                || cp == 0x200B || cp == 0x200C || (cp >= 0x200E && cp <= 0x200F)
+                || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F)
+                || cp == 0xFEFF;
     }
 
     public static String key(String id) {

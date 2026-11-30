@@ -73,7 +73,7 @@ public final class CompanionRegistry {
         var companion = new Companion(new CompanionSkillState(companionId, ownerId, 0, Set.of()), creatorId, name,
                 entity, 0, CompanionLives.initial(defaultLifePolicy), profile, CompanionRelationships.empty());
         if (companions.containsKey(companionId) || (entity.isPresent() && !canBindEntity(companionId, entity.get()))) {
-            throw new IllegalArgumentException("Duplicate companion or entity UUID: " + companionId);
+            throw new IllegalArgumentException("Duplicate companion or entity registration");
         }
         ids.issue(companionId, companion.name());
         try {
@@ -582,7 +582,7 @@ public final class CompanionRegistry {
         registry.restoreIds(snapshot);
         snapshot.selections().forEach((viewer, target) -> {
             if (!registry.select(viewer, target)) {
-                throw new IllegalArgumentException("Selection references an unknown companion: " + target);
+                throw new IllegalArgumentException("Selection references an unknown companion");
             }
         });
         snapshot.favorites().forEach((viewer, marked) -> {
@@ -621,7 +621,7 @@ public final class CompanionRegistry {
     private void register(Companion companion) {
         var entry = new Entry(companion);
         if (companions.containsKey(entry.id) || (entry.entity != null && !canBind(entry, entry.entity))) {
-            throw new IllegalArgumentException("Duplicate companion or entity UUID: " + entry.id);
+            throw new IllegalArgumentException("Duplicate companion or entity registration");
         }
         skills.register(companion.skills());
         companions.put(entry.id, entry);

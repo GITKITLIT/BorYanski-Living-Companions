@@ -125,4 +125,26 @@ final class BoryaCommandConfirmationTest {
         assertEquals(Optional.of("console-state"),
                 confirmations.consumeForSource(null, Operation.REMOVE, companion, consoleToken, 12, String.class));
     }
+
+    @Test
+    void attackerFloodCannotEvictOtherPlayersActiveConfirmations() {
+        var confirmations = new BoryaCommandConfirmation();
+        UUID victim = UUID.randomUUID();
+        UUID victimCompanion = UUID.randomUUID();
+        Object victimSession = new Object();
+        String victimToken = confirmations.issueForActor(victim, victimSession, Operation.RELEASE, victimCompanion,
+                "victim-skills", 100, 600);
+
+        UUID attacker = UUID.randomUUID();
+        Object attackerSession = new Object();
+        // Attacker issues > MAX_PENDING_PER_ACTOR transfer confirmations; only attacker's own quota evicts
+        for (int i = 0; i < 120; i++) {
+            confirmations.issueForActor(attacker, attackerSession, Operation.TRANSFER_ACCEPT, UUID.randomUUID(),
+                    "spam-" + i, 100 + i, 600);
+        }
+
+        assertEquals(Optional.of("victim-skills"),
+                confirmations.consumeForActor(victim, victimSession, Operation.RELEASE, victimCompanion, victimToken,
+                        250, String.class));
+    }
 }

@@ -39,10 +39,14 @@ public record Companion(CompanionSkillState skills, UUID creatorId, String name,
 
     public static String normalizeName(String name) {
         String normalized = name.strip();
-        if (normalized.isEmpty() || normalized.length() > 64 || normalized.codePoints().anyMatch(Character::isISOControl)) {
+        if (normalized.isEmpty() || normalized.length() > 64 || normalized.codePoints().anyMatch(Companion::forbiddenCodePoint)) {
             throw new IllegalArgumentException("Name must contain 1 to 64 characters without control characters");
         }
         return normalized;
+    }
+
+    private static boolean forbiddenCodePoint(int cp) {
+        return Character.isISOControl(cp) || CompanionIds.isInvisibleFormat(cp);
     }
 
     public record Entity(UUID entityId, String dimension) {

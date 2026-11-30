@@ -414,4 +414,43 @@ final class CompanionIdsTest {
         assertEquals(5_000, restored.snapshot().ids().lastIssued());
         assertEquals(Optional.of("Йосиф Кот5000"), restored.modId(decomposed.id()));
     }
+
+    @Test
+    void invisibleFormatSpoofingCharsAreBlockedAndExceptionsHideUuids() {
+        var registry = registry();
+        var owner = UUID.randomUUID();
+        UUID id = UUID.fromString("aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb");
+        var botya = registry.create(id, owner, Optional.of(owner), "Botya");
+
+        for (String spoofed : List.of("Botya\u200B", "\uFEFFBotya", "Botya\u202E", "Bo\u00ADtya")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> registry.create(UUID.randomUUID(), owner, Optional.of(owner), spoofed));
+            assertThrows(IllegalArgumentException.class, () -> registry.rename(owner, botya.id(), spoofed));
+        }
+
+        // Compound emoji with ZWJ / variation selector remains valid
+        var emoji = registry.create(UUID.randomUUID(), owner, Optional.of(owner), "Котик ❤️");
+        assertEquals("Котик ❤️2", registry.modId(emoji.id()).orElseThrow());
+
+        // Copy-pasted invisible BOM/ZWSP in resolve input still collapses to the canonical mod ID
+        assertEquals(Optional.of(botya.id()), registry.resolve("\uFEFFBotya\u200B1"));
+
+        // Corrupt ledger containing invisible format char is rejected
+        var good = registry.snapshot();
+        assertRejected(good, new CompanionIds.State(2,
+                Map.of(botya.id(), "Botya\u200B1", emoji.id(), "Котик ❤️2"), List.of()));
+
+        // Core registry exceptions never expose raw companion UUID strings
+        var duplicate = assertThrows(IllegalArgumentException.class,
+                () -> registry.create(id, owner, Optional.of(owner), "Other"));
+        assertFalse(duplicate.getMessage().contains("aaaaaaaa"));
+        assertFalse(duplicate.getMessage().contains(id.toString()));
+
+        var badSelection = new CompanionRegistry.Snapshot(2, good.companions(),
+                Map.of(owner, UUID.fromString("cccccccc-dddd-eeee-ffff-111111111111")),
+                false, Map.of(), good.ids());
+        var selErr = assertThrows(IllegalArgumentException.class,
+                () -> CompanionRegistry.restore(COSTS, POLICY, 64, badSelection));
+        assertFalse(selErr.getMessage().contains("cccccccc"));
+    }
 }

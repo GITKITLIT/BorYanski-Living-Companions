@@ -171,7 +171,7 @@ final class BoryaVoicePlayback {
             turns.remove(packet.turn());
             turn.cancel();
             if (METRICS && !turn.shown) {
-                LOGGER.info("Borya dialogue cancelled turn={} companion={}", packet.turn(), packet.companion());
+                LOGGER.info("Borya dialogue cancelled turn={} modId={}", packet.turn(), turn.request.modId());
             }
         }
     }

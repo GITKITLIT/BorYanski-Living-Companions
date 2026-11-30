@@ -13,6 +13,7 @@ import com.mojang.brigadier.tree.CommandNode;
 import dev.borya.companion.CompanionCard;
 import dev.borya.companion.CompanionRegistry;
 import dev.borya.companion.CompanionSnapshotCodec;
+import dev.borya.fabric.network.CompanionDialoguePackets;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -204,5 +205,55 @@ final class BoryaCommandsAndIdsTest {
                 throw new AssertionError("Failed to parse formatted Brigadier argument: " + arg, e);
             }
         }
+    }
+
+    @Test
+    void multiPlayerIsolationEscapedSuggestionsAndZeroDynamicUuidLeaks() {
+        SharedConstants.createGameVersion();
+        var registry = new CompanionRegistry(BoryaWorldState.SKILL_COSTS, BoryaWorldState.DEFAULT_LIVES, 16);
+        UUID ownerA = UUID.fromString("11111111-2222-3333-4444-555555555555");
+        UUID ownerB = UUID.fromString("99999999-8888-7777-6666-555555555555");
+
+        var a1 = registry.create(UUID.fromString("aaaa0001-0000-0000-0000-000000000001"), ownerA, Optional.of(ownerA),
+                "Кот \"Плут\"");
+        var b1 = registry.create(UUID.fromString("bbbb0002-0000-0000-0000-000000000002"), ownerB, Optional.of(ownerB),
+                "Чужой Кот");
+        assertTrue(registry.select(ownerA, a1.id()));
+
+        // Escaped quote prefix matches quoted companion ID during Tab completion
+        String prefix = BoryaCompanionIds.suggestionPrefix("\"Кот \\\"Пл");
+        assertEquals("Кот \"Пл", prefix);
+        assertEquals(List.of("Кот \"Плут\"1"), registry.suggestModIds(ownerA, CompanionCard.Filter.MINE, prefix, 10));
+
+        // Non-operator A never receives foreign B companions in MINE suggestions or owned lookups
+        assertEquals(List.of("Кот \"Плут\"1"), registry.suggestModIds(ownerA, CompanionCard.Filter.MINE, "", 10));
+        assertFalse(registry.suggestModIds(ownerA, CompanionCard.Filter.MINE, "Чуж", 10).contains("Чужой Кот2"));
+        assertTrue(BoryaSkillMenu.owned(registry, ownerA, b1.id()).isEmpty());
+        assertTrue(BoryaSkillMenu.quickTarget(registry, ownerA, b1.id()).isEmpty());
+
+        // Dynamic captions, HUD snapshots, profile views, and skill cards expose modId and zero UUID slices
+        var hudCard = BoryaHud.snapshot(registry, ownerA, entity -> 100).orElseThrow();
+        assertEquals("Кот \"Плут\"1", hudCard.modId());
+        assertFalse(hudCard.modId().contains("aaaa0001"));
+
+        var speaker = CompanionDialoguePackets.speakerLabel(a1.name(), hudCard.modId()).getString();
+        assertFalse(speaker.contains("aaaa0001"));
+        assertFalse(speaker.contains(a1.id().toString()));
+        var caption = CompanionDialoguePackets.caption(a1.name(), hudCard.modId(), "Мяу").getString();
+        assertFalse(caption.contains("aaaa0001"));
+
+        // Cancelled transfer offer rejects accept even with previously issued offer UUID
+        assertTrue(registry.offerTransfer(ownerA, a1.id(), ownerB, 10));
+        UUID offerId = registry.pendingOffer(ownerB, a1.id(), 11).orElseThrow().id();
+        assertTrue(registry.cancelTransfer(ownerA, a1.id(), 12));
+        assertFalse(registry.acceptTransfer(ownerB, a1.id(), offerId, 13));
+        assertEquals(Optional.of(ownerA), registry.find(a1.id()).orElseThrow().skills().ownerId());
+
+        // Corrupt snapshots fail closed cleanly via BoryaWorldState
+        var nbt = new net.minecraft.nbt.NbtCompound();
+        nbt.putByteArray("registry", new byte[]{1, 2, 3});
+        var corruptErr = assertThrows(IllegalArgumentException.class,
+                () -> BoryaWorldState.read(nbt, DynamicRegistryManager.EMPTY));
+        assertFalse(corruptErr.getMessage().contains("aaaa0001"));
     }
 }
