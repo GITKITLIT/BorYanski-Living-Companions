@@ -167,7 +167,11 @@ class QALab:
         self.mod_jar_path: Path | None = None
         self.mod_jar_sha256: str = ""
         self.mod_version: str = ""
-        self.admin_socket_path: Path = self.run_dir / "cloud-admin.sock"
+        self.admin_dir: Path = (self.run_dir / "admin").resolve()
+        self.admin_dir.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(self.admin_dir, 0o700)
+        self.admin_socket_path: Path = self.admin_dir / "cloud-admin.sock"
         self._capture_size: tuple[int, int] = config.width_height
         self._active_gui_scale: int = config.gui_scale
         self._client_profiles: dict[str, Path] = {}
@@ -980,6 +984,25 @@ class QALab:
                     return int(m.group(0), 16)
         raise RuntimeError("No viewable Minecraft 1.21.1 window found on display " + self.config.display)
 
+    def _window_geometry(self, wid: int | None = None) -> tuple[int, int, int, int]:
+        def_w, def_h = self._capture_size
+        if os.name != "posix":
+            return 0, 0, def_w, def_h
+        try:
+            target = wid if wid is not None else self._find_minecraft_window()
+            out = subprocess.check_output(["xwininfo", "-id", hex(target)], env=self._child_env(software_gl=True), text=True, timeout=5)
+            mx = re.search(r"Absolute upper-left X:\s*(-?\d+)", out)
+            my = re.search(r"Absolute upper-left Y:\s*(-?\d+)", out)
+            mw = re.search(r"Width:\s*(\d+)", out)
+            mh = re.search(r"Height:\s*(\d+)", out)
+            ax = max(0, int(mx.group(1))) if mx else 0
+            ay = max(0, int(my.group(1))) if my else 0
+            w = max(1, int(mw.group(1))) if mw else def_w
+            h = max(1, int(mh.group(1))) if mh else def_h
+            return ax, ay, w, h
+        except Exception:
+            return 0, 0, def_w, def_h
+
     def _x11_send(
         self,
         *,
@@ -991,6 +1014,7 @@ class QALab:
         if os.name != "posix":
             raise RuntimeError("X11 synthetic input runs on Linux/Xvfb")
         wid = self._find_minecraft_window()
+        win_x, win_y, _, _ = self._window_geometry(wid)
         x11 = ctypes.CDLL(ctypes.util.find_library("X11"))
         xt = ctypes.CDLL(ctypes.util.find_library("Xtst"))
         dpy, window, integer, ulong = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong
@@ -1018,7 +1042,8 @@ class QALab:
             x11.XSync(conn, 0)
             time.sleep(0.1)
             if move or click:
-                tx, ty = move if move else (click[0], click[1])
+                rx, ry = move if move else (click[0], click[1])
+                tx, ty = win_x + rx, win_y + ry
                 xt.XTestFakeMotionEvent(conn, -1, tx, ty, 0)
                 x11.XSync(conn, 0)
                 time.sleep(0.1)
@@ -1099,7 +1124,7 @@ class QALab:
                 raise RuntimeError("Headless screenshot requires Linux Xvfb + ffmpeg/imagemagick or MCPFabric")
             env = self._child_env(software_gl=True)
             if shutil.which("ffmpeg"):
-                w, h = self._capture_size
+                ax, ay, w, h = self._window_geometry()
                 subprocess.run(
                     [
                         "ffmpeg",
@@ -1109,7 +1134,7 @@ class QALab:
                         "-video_size",
                         f"{w}x{h}",
                         "-i",
-                        f"{self.config.display}+0,0",
+                        f"{self.config.display}+{ax},{ay}",
                         "-frames:v",
                         "1",
                         str(out),
@@ -1132,7 +1157,7 @@ class QALab:
             raise RuntimeError("Video recording requires Linux Xvfb + ffmpeg")
         out = self.run_dir / "videos" / (name if name.endswith(".mp4") else f"{name}.mp4")
         out.parent.mkdir(parents=True, exist_ok=True)
-        w, h = self._capture_size
+        ax, ay, w, h = self._window_geometry()
         subprocess.run(
             [
                 "ffmpeg",
@@ -1146,7 +1171,7 @@ class QALab:
                 "-t",
                 str(duration_sec),
                 "-i",
-                f"{self.config.display}+0,0",
+                f"{self.config.display}+{ax},{ay}",
                 "-pix_fmt",
                 "yuv420p",
                 str(out),
@@ -1255,9 +1280,11 @@ class QALab:
         shot_f8, _, _ = self.open_screen("F8", "cloud_f8_open", wait_sec=2.2)
         self.show_screenshot(shot_f8, "Cloud AI & API Settings (F8 Admin)")
 
-        # TTS tab -> Catalog (/v2/voices) -> Limits -> Usage (/v1/user/subscription) -> TTS Preview
+        # TTS tab -> Preview (/v1/text-to-speech) BEFORE Catalog -> Catalog (/v2/voices) -> Limits -> Usage (/v1/user/subscription)
         self.click_gui(gx + 2 * tab_cell + tab_cell // 2, 28)
         time.sleep(0.6)
+        self.click_gui(gx + cell + cell // 2, action_y + 10)
+        time.sleep(1.5)
         self.click_gui(gx + cell // 2, action_y + 10)
         time.sleep(1.5)
         shot_voices, _ = self.screenshot("cloud_f8_tts_catalog")
@@ -1272,8 +1299,6 @@ class QALab:
 
         self.click_gui(limits_x, limits_y)
         time.sleep(0.5)
-        self.click_gui(gx + cell + cell // 2, action_y + 10)
-        time.sleep(1.5)
 
         # LLM tab -> Catalog (/v1/models) + HTTP 429 fault injection
         self.click_gui(gx + tab_cell + tab_cell // 2, 28)
