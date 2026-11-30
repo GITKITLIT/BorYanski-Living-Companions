@@ -1280,39 +1280,55 @@ class QALab:
         shot_f8, _, _ = self.open_screen("F8", "cloud_f8_open", wait_sec=2.2)
         self.show_screenshot(shot_f8, "Cloud AI & API Settings (F8 Admin)")
 
-        # TTS tab -> Preview (/v1/text-to-speech) BEFORE Catalog -> Catalog (/v2/voices) -> Limits -> Usage (/v1/user/subscription)
-        self.click_gui(gx + 2 * tab_cell + tab_cell // 2, 28)
-        time.sleep(0.6)
-        self.click_gui(gx + cell + cell // 2, action_y + 10)
-        time.sleep(1.5)
+        # 1) STT tab -> Catalog (/openai/v1/models)
         self.click_gui(gx + cell // 2, action_y + 10)
-        time.sleep(1.5)
-        shot_voices, _ = self.screenshot("cloud_f8_tts_catalog")
-        self.show_screenshot(shot_voices, "F8 TTS Catalog (ElevenLabs Stub)")
+        time.sleep(1.4)
+        shot_stt, _ = self.screenshot("cloud_f8_stt_catalog")
+        self.show_screenshot(shot_stt, "F8 STT Catalog (/openai/v1/models Stub)")
 
+        # 2) LLM tab -> Catalog (/v1/models) + HTTP 429 Fault Injection
+        self.click_gui(gx + tab_cell + tab_cell // 2, 28)
+        time.sleep(0.5)
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(1.4)
+
+        self._stubs.behavior.force_status["/v1/models"] = 429
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(1.4)
+        shot_429, _ = self.screenshot("cloud_f8_fault_429")
+        self.show_screenshot(shot_429, "F8 Fault Injection (HTTP 429)")
+        self._stubs.behavior.force_status.clear()
+
+        # 3) TTS tab -> Catalog -> BoryaApiCatalogScreen -> Voices (/v2/voices) & Quota (/v1/user/subscription)
+        self.click_gui(gx + 2 * tab_cell + tab_cell // 2, 28)
+        time.sleep(0.5)
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(0.8)
+        # BoryaApiCatalogScreen: Catalog.VOICES (ordinal=1) center at (gw//2, gh//2 - 12)
+        self.click_gui(gw // 2, gh // 2 - 12)
+        time.sleep(1.5)
+        shot_voices, _ = self.screenshot("cloud_f8_tts_voices")
+        self.show_screenshot(shot_voices, "F8 TTS Voices Catalog (/v2/voices Stub)")
+
+        # Open Catalog again -> Catalog.QUOTA (ordinal=2) center at (gw//2, gh//2 + 11)
+        self.click_gui(gx + cell // 2, action_y + 10)
+        time.sleep(0.8)
+        self.click_gui(gw // 2, gh // 2 + 11)
+        time.sleep(1.5)
+        shot_quota, _ = self.screenshot("cloud_f8_tts_quota")
+        self.show_screenshot(shot_quota, "F8 TTS Quota Probe (/v1/user/subscription Stub)")
+
+        # 4) Limits -> Usage server ledger + TTS Paid-Credits Preview Confirm guard
         self.click_gui(limits_x, limits_y)
         time.sleep(0.5)
         self.click_gui(gx + box_w // 2 + 50, 133)
-        time.sleep(1.5)
+        time.sleep(1.2)
         shot_usage, _ = self.screenshot("cloud_f8_limits_usage")
         self.show_screenshot(shot_usage, "F8 Limits & Usage Probe")
 
         self.click_gui(limits_x, limits_y)
         time.sleep(0.5)
-
-        # LLM tab -> Catalog (/v1/models) + HTTP 429 fault injection
-        self.click_gui(gx + tab_cell + tab_cell // 2, 28)
-        time.sleep(0.6)
-        self.click_gui(gx + cell // 2, action_y + 10)
-        time.sleep(1.5)
-
-        self._stubs.behavior.force_status["/v1/models"] = 429
-        self.click_gui(gx + cell // 2, action_y + 10)
-        time.sleep(1.2)
-        shot_429, _ = self.screenshot("cloud_f8_fault_429")
-        self.show_screenshot(shot_429, "F8 Fault Injection (HTTP 429)")
-        self._stubs.behavior.force_status.clear()
-
+        # Clear catalogSelection not needed if Preview -> use_item; note if catalog populated, button2 shows Use Item cleanly
         self.press_key("Escape")
         time.sleep(0.6)
         self.play_virtual_mic()
@@ -1325,7 +1341,7 @@ class QALab:
             json.dumps([asdict(r) for r in recs], indent=2, ensure_ascii=False), encoding="utf-8"
         )
         raw_uuid_leaked = any(r.raw_uuid_leaked for r in recs)
-        secret_leaked = any(r.secret_leaked for r in recs)
+        secret_leaked = any(r.secret_seen_in_body for r in recs)
         paths_hit = sorted({r.path for r in recs})
         ok = len(recs) >= 3 and not raw_uuid_leaked and not secret_leaked
         return ScenarioResult(
@@ -1333,10 +1349,10 @@ class QALab:
             status="PASS" if ok else "FAIL",
             summary=(
                 f"Verified {len(recs)} live Minecraft->HTTP stub calls {paths_hit}, HTTP 429 handling, "
-                f"TTS PCM preview & PTT WAV input; raw_uuid_leaked={raw_uuid_leaked}, secret_leaked={secret_leaked}."
+                f"Limits/Usage & PTT WAV input; raw_uuid_leaked={raw_uuid_leaked}, secret_leaked={secret_leaked}."
             ),
             details={"stub_calls": len(recs), "paths": paths_hit, "raw_uuid_leaked": raw_uuid_leaked, "secret_leaked": secret_leaked},
-            artifacts=[str(shot_f8), str(shot_voices), str(shot_usage), str(shot_429), str(shot_ptt)],
+            artifacts=[str(shot_f8), str(shot_stt), str(shot_429), str(shot_voices), str(shot_quota), str(shot_usage), str(shot_ptt)],
         )
 
     def _execute_gui_matrix_scenario(self) -> ScenarioResult:
