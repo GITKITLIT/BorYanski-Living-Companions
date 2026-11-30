@@ -34,7 +34,7 @@ public final class CompanionHudPackets {
     }
 
     public record Update(UUID subscription, Optional<Card> card) implements CustomPayload {
-        public static final Id<Update> ID = new Id<>(Identifier.of("boryansk", "companion_hud_update_v1"));
+        public static final Id<Update> ID = new Id<>(Identifier.of("boryansk", "companion_hud_update_v2"));
         public static final PacketCodec<RegistryByteBuf, Update> CODEC = PacketCodec.of(Update::write, Update::read);
 
         private static Update read(RegistryByteBuf buf) {

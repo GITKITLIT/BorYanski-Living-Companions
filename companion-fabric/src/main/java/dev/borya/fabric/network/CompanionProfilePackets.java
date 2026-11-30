@@ -44,7 +44,7 @@ public final class CompanionProfilePackets {
     }
 
     public record Request(UUID ticket, UUID target, Optional<Change> change) implements CustomPayload {
-        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "companion_profile_request_v1"));
+        public static final Id<Request> ID = new Id<>(Identifier.of("boryansk", "companion_profile_request_v2"));
         public static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.of(Request::write, Request::read);
 
         private static Request read(RegistryByteBuf buf) {
@@ -72,7 +72,7 @@ public final class CompanionProfilePackets {
     }
 
     public record Reply(UUID ticket, Result result, Optional<ProfileView> view) implements CustomPayload {
-        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "companion_profile_reply_v1"));
+        public static final Id<Reply> ID = new Id<>(Identifier.of("boryansk", "companion_profile_reply_v2"));
         public static final PacketCodec<RegistryByteBuf, Reply> CODEC = PacketCodec.of(Reply::write, Reply::read);
 
         private static Reply read(RegistryByteBuf buf) {

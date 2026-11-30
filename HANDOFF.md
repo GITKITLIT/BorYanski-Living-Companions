@@ -38,3 +38,15 @@ Linux, JDK 21, Minecraft 1.21.1, Fabric API 0.116.15+1.21.1 и исходный 
 ## B14, локальный Push-to-Talk
 
 Текущая ветка `codex/b14-stt-ptt` начинается с `a2a2b9e781cd9d380faf3b9c0ad82cdebea473b8`. По уточнению пользователя игровую приёмку проводит его команда. Для прогона нужны отдельный мир, локальный оригинал, Piper, Vosk и два клиента. Для замеров задайте клиенту `-Dborya.stt.metrics=true`. В лог записываются время обработки и длительность клипа. [JAR](releases/0.2.0-alpha.3-b14-ptt/README.md) · [Сценарии](docs/AUTOMATION.md#b14-голосовой-ввод) · [Установка](STT_PROVIDERS.md)
+
+## Cloud First — отдельная ветка
+
+Для `feature/night-cloud-api` текущие результаты, JAR, границы работ и следующий шаг находятся в [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md). Контекст других веток выше сохранён.
+
+Cloud First 2 с `a392a1b` добавил администрацию через SSH для выделенного сервера. Используй актуальный [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md) и [инструкцию SSH](COMMAND_GUI_MATRIX.CLOUD.md#выделенный-сервер-через-ssh-linux).
+
+Cloud First 3 в `6fd5e41` подключил контракт постоянных ID. Актуальная сборка и проверки — [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
+
+Для текущей сборки Cloud First 4, истории экспериментов и оставшихся критериев используй [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
+
+Cloud First 5 и его проверенный JAR записаны в [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md). Для цены оператор задаёт оценку на вызов, состояние расхода видно в F8.

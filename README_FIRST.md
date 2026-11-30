@@ -544,6 +544,14 @@ https://github.com/openai/skills
 
 По уточнению пользователя игровую приёмку проводит его команда. Ветка содержит исходный снимок B13 Timing, B14 и контрольный JAR. Путь голосового обращения использует локальное распознавание, локальный или встроенный текстовый ответ и Piper. [Артефакт и контрольная сумма](releases/0.2.0-alpha.3-b14-ptt/README.md) · [Доказательства CI](test-environment/evidence/2026-11-29-b14-stt-ptt/README.md)
 
+### Cloud First — 30 ноября 2026
+
+Задача и границы ветки `feature/night-cloud-api` в [TASK_CLOUD.md](TASK_CLOUD.md). После `2ef981d` доступна сборка Cloud 1, F8 открывает «ИИ и API», V — голосовой диалог с подтверждением. Прочитай [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md) и [матрицу команд](COMMAND_GUI_MATRIX.CLOUD.md) перед продолжением. Тестовый контур использует изолированный Minecraft и HTTP-заглушки. Удалённая администрация выделенного сервера через GUI и подключение канонического ID остаются открытыми.
+
+### Cloud First 2 — 30 ноября 2026
+
+В `feature/night-cloud-api` с `a392a1b` оператор выделенного сервера может управлять подключениями в F8 через отдельный SSH-туннель. В Minecraft проверены оператор и обычный игрок, смена режима без перезапуска, маскировка ключей и отказ при сохранении устаревшей формы. Сборка Cloud 2 и следующие шаги в [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md). [Настройка канала](COMMAND_GUI_MATRIX.CLOUD.md#выделенный-сервер-через-ssh-linux)
+
 ### 2026-11-30 — Постоянные модовые ID Бори (`feature/night-companion-id`)
 
 - На точной базе B14 (`codex/b14-stt-ptt` @ `30d131508ff1cc4ba969105fcb5715edd5851125`) реализованы постоянные модовые ID вида `<исходное имя><глобальный счётчик>` (`Botya1`, `Мурка2`, `Борянский хан3`) с единым счётчиком мира, списанием удалённых ID, защитой от коллизий склейки и детерминированной миграцией v1 → v2.
@@ -555,3 +563,15 @@ https://github.com/openai/skills
 - Проведён P1-аудит безопасности и устойчивости: закрыта подмена через невидимые/bidi-символы Unicode (`Companion`, `CompanionIds`), добавлено квотированное FIFO-вытеснение в `BoryaCommandConfirmation`, разэкранирование `\"` в `suggestionPrefix` и удаление сырых UUID из сообщений исключений.
 - Проведён P2-разбор совместимости с `origin/feature/night-cloud-api` (`f6e2956`) и базой B14 для `feature/night-b04-ui-skills`: подготовлен [INTEGRATION.ID.md](INTEGRATION.ID.md), обновлены [COMMANDS.md](COMMANDS.md) и [docs/COMPANION_ID_CONTRACT.md](docs/COMPANION_ID_CONTRACT.md).
 - Собрана отдельная проверочная версия [0.2.0-alpha.3-id.1](releases/0.2.0-alpha.3-id.1/README.md) (`1c9cd0f2af55c6b33c8219561f3c9ccbc8776f00147313bea72c2b66c44c0b0c`): `:companion-core:test` **73/73**, `:companion-fabric:test` **45/45** (**118/118**), `:companion-fabric:compileClientJava` и `:tooling-smoke:compileJava` пройдены. Живая проверка клиента/LAN Minecraft (`P0`) отмечена как `BLOCKED` в headless-среде. Подробности: [HANDOFF.ID.md](HANDOFF.ID.md) · [NIGHT_REPORT.ID.md](NIGHT_REPORT.ID.md).
+
+### Cloud First 3 — 30 ноября 2026
+
+В `feature/night-cloud-api` подключён финальный контракт ID из `feature/night-companion-id` @ `08b4da3`. Сборка `6fd5e41` различает одноимённых Борь в F8, PTT, чате и командах. Два клиента проверили английский и русский GUI, чужой ID и отмену, а сервер сохранил мигрированный реестр v2. [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md) · [Игровые кадры](docs/evidence/cloud-first/#постоянные-id-в-cloud-3)
+
+### Cloud First 4 — 30 ноября 2026
+
+На `feature/night-cloud-api` оператор видит счётчики резерва и результат последнего игрового запроса в «Лимиты → Расход». Данные доступны из встроенного мира и через SSH. Пройдены 124 JUnit, облачный и локальный контуры с HTTP-заглушками и игровым PCM, сохранён архивируемый JAR. Продолжение и условия внешней приёмки в [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md).
+
+### Cloud First 5 — 30 ноября 2026
+
+Cloud 5 добавил денежные лимиты облачных STT, LLM и TTS на экране F8. Администратор задаёт верхнюю оценку цены вызова и месячный резерв в миллионных долях USD. На выделенном стенде со входом к настройкам через SSH прошёл один полный PTT. После исчерпания лимита новый исходящий вызов и тест голоса не вышли в сеть. [HANDOFF.CLOUD.md](HANDOFF.CLOUD.md) · [Денежный резерв](COMMAND_GUI_MATRIX.CLOUD.md#денежный-резерв)

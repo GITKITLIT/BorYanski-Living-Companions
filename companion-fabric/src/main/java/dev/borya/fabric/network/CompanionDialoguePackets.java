@@ -26,7 +26,7 @@ public final class CompanionDialoguePackets {
     }
 
     public record Thinking(UUID turn, UUID companion, String modId, String name) implements CustomPayload {
-        public static final Id<Thinking> ID = new Id<>(Identifier.of("boryansk", "dialogue_thinking_v1"));
+        public static final Id<Thinking> ID = new Id<>(Identifier.of("boryansk", "dialogue_thinking_v2"));
         public static final PacketCodec<RegistryByteBuf, Thinking> CODEC = PacketCodec.of(
                 (value, buffer) -> {
                     buffer.writeUuid(value.turn());

@@ -206,6 +206,33 @@ final class AiServicesTest {
         }
     }
 
+    @Test
+    void modelOnlyDialogueDoesNotEmitOrRememberFallbackText() throws Exception {
+        var registry = new CompanionRegistry(Map.of(), CompanionLives.Policy.nineLives(10), 4);
+        UUID owner = UUID.randomUUID();
+        var companion = boundCompanion(registry, owner);
+        var conversation = new CompanionDialogue.Conversation(owner, companion.id());
+        try (var router = new AiRouter(1, 2, List.of())) {
+            var dialogue = new CompanionDialogue(registry, router, Map.of());
+            var fallback = dialogue.beginChat(conversation, AiProvider.Language.EN, "Hi", false).orElseThrow();
+            await(fallback);
+            assertTrue(dialogue.finishModelReply(owner, fallback.id()).isEmpty());
+            assertTrue(dialogue.history(conversation).isEmpty());
+
+            router.configure(List.of(profile(stub("cloud", AiProvider.Scope.CLOUD,
+                    request -> reply("{\"intent\":\"TALK\",\"text\":\"A genuine model reply.\"}")))));
+            var refused = dialogue.beginChat(conversation, AiProvider.Language.EN, "Hi", false).orElseThrow();
+            await(refused);
+            assertTrue(dialogue.finishModelReply(owner, refused.id()).isEmpty());
+            assertTrue(dialogue.history(conversation).isEmpty());
+
+            var allowed = dialogue.beginChat(conversation, AiProvider.Language.EN, "Hi", true).orElseThrow();
+            await(allowed);
+            assertEquals("A genuine model reply.", dialogue.finishModelReply(owner, allowed.id()).orElseThrow().replyLine());
+            assertEquals(1, dialogue.history(conversation).size());
+        }
+    }
+
     private static Companion boundCompanion(CompanionRegistry registry, UUID owner) {
         var companion = registry.create(UUID.randomUUID(), owner, Optional.of(owner), "Borya");
         assertTrue(registry.bindEntity(companion.id(), new Companion.Entity(UUID.randomUUID(), "minecraft:overworld")));
