@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.borya.companion.ai.AiProvider.Language;
@@ -80,6 +81,34 @@ final class ElevenLabsTtsProviderTest {
                 assertTrue(body.get().contains("Привет"));
                 assertFalse(new CharacterBudget(ledger, cap).reserve(1));
             }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void blockedSecondCallNeverReachesTheProviderAfterAnHttpFailure() throws Exception {
+        var received = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/text-to-speech/test_voice", exchange -> {
+            try (exchange) {
+                received.incrementAndGet();
+                exchange.sendResponseHeaders(503, -1);
+            }
+        });
+        server.start();
+        try (var transport = new ProviderHttp()) {
+            var origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+            var budget = new CharacterBudget(directory.resolve("money"), 500, new CharacterBudget.Spending(50, 50));
+            var game = new ElevenLabsTtsProvider(transport, origin, "fixture-key", budget);
+            var previewBudget = new CharacterBudget(directory.resolve("money"), 500, new CharacterBudget.Spending(50, 50));
+            var preview = new ElevenLabsTtsProvider(transport, origin, "fixture-key", previewBudget);
+            var voice = new TtsProvider.Voice("elevenlabs", "test_voice", Language.EN, OptionalInt.empty(), 1);
+            assertEquals(503, assertThrows(ProviderHttp.StatusException.class, () -> game.synthesize(voice, "Hi")).status());
+            assertThrows(CharacterBudget.LimitException.class, () -> preview.synthesize(voice, "Preview"));
+            assertEquals(1, received.get());
+            assertEquals(2, budget.reservation().used());
+            assertEquals(50, budget.reservation().reservedMicros());
         } finally {
             server.stop(0);
         }

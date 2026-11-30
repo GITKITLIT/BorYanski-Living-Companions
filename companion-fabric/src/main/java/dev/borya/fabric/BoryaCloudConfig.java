@@ -3,6 +3,8 @@ package dev.borya.fabric;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.borya.companion.net.ProviderHttp;
+import dev.borya.companion.voice.CharacterBudget;
+import dev.borya.companion.voice.CharacterBudget.Spending;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -37,9 +39,17 @@ public final class BoryaCloudConfig {
 
     public record Profile(Provider provider, String endpoint, String model, String voice, String language,
             int timeoutSeconds, int ratePerMinute, int monthlyLimit, boolean completionTokens, String secret,
-            boolean enabled) {
+            boolean enabled, Spending spending) {
+        public Profile(Provider provider, String endpoint, String model, String voice, String language,
+                int timeoutSeconds, int ratePerMinute, int monthlyLimit, boolean completionTokens, String secret,
+                boolean enabled) {
+            this(provider, endpoint, model, voice, language, timeoutSeconds, ratePerMinute, monthlyLimit, completionTokens,
+                    secret, enabled, Spending.NONE);
+        }
+
         public Profile {
             java.util.Objects.requireNonNull(provider);
+            spending = spending == null ? Spending.NONE : spending;
             if (endpoint.length() > 512 || !model.matches("[A-Za-z0-9_.:/-]{1,128}")
                     || !voice.matches("[A-Za-z0-9_-]{0,64}") || !language.matches("[a-z]{2}|")
                     || timeoutSeconds < 1 || timeoutSeconds > 30 || ratePerMinute < 1 || ratePerMinute > 600
@@ -55,7 +65,7 @@ public final class BoryaCloudConfig {
         public Profile withoutSecret() { return withSecret(""); }
         public Profile withSecret(String value) {
             return new Profile(provider, endpoint, model, voice, language, timeoutSeconds, ratePerMinute, monthlyLimit,
-                    completionTokens, value, enabled);
+                    completionTokens, value, enabled, spending);
         }
 
         @Override
@@ -86,7 +96,7 @@ public final class BoryaCloudConfig {
                 var stage = entry.getKey();
                 var config = entry.getValue();
                 if (!config.cloud().provider().usable(stage, false) || !config.local().provider().usable(stage, true)
-                        || !ProviderHttp.isLoopback(config.local().uri())
+                        || !ProviderHttp.isLoopback(config.local().uri()) || config.local().spending().limited()
                         || config.local().provider() != Provider.OPENAI_COMPATIBLE
                             && !config.local().secret().isEmpty()) {
                     throw new IllegalArgumentException("Invalid API provider for this stage");
@@ -152,6 +162,10 @@ public final class BoryaCloudConfig {
         } finally {
             Files.deleteIfExists(next);
         }
+    }
+
+    static CharacterBudget budget(Stage stage, boolean local, Profile profile) {
+        return new CharacterBudget(ledger(stage, local), profile.monthlyLimit(), profile.spending());
     }
 
     static Path ledger(Stage stage, boolean local) {

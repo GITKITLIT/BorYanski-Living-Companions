@@ -30,7 +30,7 @@ final class BoryaApiProviders {
                     profile.uri(), profile.model(), () -> key(profile, cloud), profile.timeout(), profile.completionTokens()
                             ? OpenAiCompatibleProvider.TokenLimit.COMPLETION_TOKENS
                             : OpenAiCompatibleProvider.TokenLimit.LEGACY_TOKENS);
-            var budget = new CharacterBudget(BoryaCloudConfig.ledger(Stage.LLM, !cloud), profile.monthlyLimit());
+            var budget = BoryaCloudConfig.budget(Stage.LLM, !cloud, profile);
             providers.add(new AiRouter.Profile(new AiProvider() {
                 @Override public String id() { return adapter.id(); }
                 @Override public Scope scope() { return cloud ? Scope.CLOUD : Scope.LOCAL; }
@@ -62,7 +62,7 @@ final class BoryaApiProviders {
                         profile.language(), profile.timeout())
                     : new VoskSttProvider(http, profile.uri(), profile.timeout());
             providers.add(new Recognizer(provider, cloud, new CallLimit(profile.ratePerMinute()),
-                    new CharacterBudget(BoryaCloudConfig.ledger(Stage.STT, !cloud), profile.monthlyLimit()), metrics));
+                    BoryaCloudConfig.budget(Stage.STT, !cloud, profile), metrics));
         }
         return List.copyOf(providers);
     }

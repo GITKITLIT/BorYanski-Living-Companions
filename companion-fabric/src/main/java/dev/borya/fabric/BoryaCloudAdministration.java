@@ -70,7 +70,7 @@ public final class BoryaCloudAdministration {
         var profile = service.savedProfile(stage, local);
         if (query == Catalog.USAGE) {
             var metrics = service.lastProviderCall(stage, local);
-            var budget = new CharacterBudget(BoryaCloudConfig.ledger(stage, local), profile.monthlyLimit());
+            var budget = BoryaCloudConfig.budget(stage, local, profile);
             return service.adminJob(profile, ignored -> new Probe(0, 0, List.of(), -1, -1, budget.reservation(), last(metrics)));
         }
         return service.adminJob(profile, transport -> request(transport, profile, !local, query));
@@ -191,7 +191,7 @@ public final class BoryaCloudAdministration {
             throw new IOException("TTS profile is disabled or missing its key");
         }
         var text = language == Language.RU ? "Привет, я Боря!" : "Hi, I'm Borya!";
-        var budget = new CharacterBudget(BoryaCloudConfig.ledger(Stage.TTS, local), profile.monthlyLimit());
+        var budget = BoryaCloudConfig.budget(Stage.TTS, local, profile);
         TtsProvider provider = local ? new PiperTtsProvider(transport, "piper", profile.uri(), profile.timeout())
                 : new ElevenLabsTtsProvider(transport, profile.uri(), BoryaApiProviders.key(profile, true).orElseThrow(),
                         budget, profile.model(), profile.language(), profile.timeout());

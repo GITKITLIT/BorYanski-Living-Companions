@@ -2,6 +2,7 @@ package dev.borya.fabric.client;
 
 import dev.borya.companion.ai.AiProvider.Language;
 import dev.borya.companion.voice.PcmAudio;
+import dev.borya.companion.voice.CharacterBudget.Spending;
 import dev.borya.fabric.BoryaCloudAdministration;
 import dev.borya.fabric.BoryaCloudAdminSocket;
 import dev.borya.fabric.BoryaCloudAdminSocket.Operation;
@@ -53,6 +54,7 @@ public final class BoryaApiScreen extends Screen {
     private int fieldsY;
     private Text status = label("loading");
     private Text usageDetail = Text.empty();
+    private Text spendingDetail = Text.empty();
     private final EnumMap<Field, TextFieldWidget> inputs = new EnumMap<>(Field.class);
     private final EnumMap<Stage, StageSettings> draft = new EnumMap<>(Stage.class);
     private List<String> catalog = List.of();
@@ -60,7 +62,7 @@ public final class BoryaApiScreen extends Screen {
     private Catalog catalogType = Catalog.MODELS;
 
     private enum Field {
-        ENDPOINT(512), MODEL(128), VOICE(64), LANGUAGE(2), KEY(2048), TIMEOUT(2), RATE(3), BUDGET(8);
+        ENDPOINT(512), MODEL(128), VOICE(64), LANGUAGE(2), KEY(2048), TIMEOUT(2), RATE(3), BUDGET(8), CALL_COST(10), MONTH_COST(10);
         final int max;
         Field(int max) { this.max = max; }
         Text title() { return label(name().toLowerCase(java.util.Locale.ROOT)); }
@@ -168,13 +170,13 @@ public final class BoryaApiScreen extends Screen {
             var old = currentProfile();
             Provider provider = choices.get((choices.indexOf(old.provider()) + 1) % choices.size());
             setProfile(new Profile(provider, old.endpoint(), old.model(), old.voice(), old.language(),
-                    old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), old.completionTokens(), "", old.enabled()));
+                    old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), old.completionTokens(), "", old.enabled(), old.spending()));
         }, true));
         button(label(profile.enabled() ? "enabled" : "disabled"), x + 3 * quarter, 40, boxWidth - 3 * quarter,
                 () -> change(() -> {
                     var old = currentProfile();
                     setProfile(new Profile(old.provider(), old.endpoint(), old.model(), old.voice(), old.language(),
-                            old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), old.completionTokens(), "", !old.enabled()));
+                            old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), old.completionTokens(), "", !old.enabled(), old.spending()));
                 }, false));
     }
 
@@ -183,7 +185,11 @@ public final class BoryaApiScreen extends Screen {
             input(Field.TIMEOUT, "" + profile.timeoutSeconds(), 0, 0, false);
             input(Field.RATE, "" + profile.ratePerMinute(), 1, 0, false);
             input(Field.BUDGET, "" + profile.monthlyLimit(), 2, 0, false);
-            button(label("usage"), x + boxWidth / 2 + 6, fieldsY + 42, boxWidth / 2 - 14, () -> {
+            if (!local) {
+                input(Field.CALL_COST, "" + profile.spending().perCallMicros(), 1, 1, false);
+                input(Field.MONTH_COST, "" + profile.spending().monthlyMicros(), 2, 1, false);
+            }
+            button(label("usage"), x + boxWidth / 2 + 6, fieldsY + (local ? 42 : 62), boxWidth / 2 - 14, () -> {
                 if (saved()) {
                     probe(Catalog.USAGE);
                 }
@@ -193,7 +199,7 @@ public final class BoryaApiScreen extends Screen {
                         x + boxWidth / 2 + 6, fieldsY + 2, boxWidth / 2 - 14, () -> change(() -> {
                             var old = currentProfile();
                             setProfile(new Profile(old.provider(), old.endpoint(), old.model(), old.voice(), old.language(),
-                                    old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), !old.completionTokens(), "", old.enabled()));
+                                    old.timeoutSeconds(), old.ratePerMinute(), old.monthlyLimit(), !old.completionTokens(), "", old.enabled(), old.spending()));
                         }, false));
             }
             return;
@@ -236,6 +242,9 @@ public final class BoryaApiScreen extends Screen {
                 return super.keyPressed(keyCode, scanCode, modifiers);
             }
         };
+        if (field == Field.CALL_COST || field == Field.MONTH_COST) {
+            widget.setTooltip(net.minecraft.client.gui.tooltip.Tooltip.of(label("money_help")));
+        }
         widget.setMaxLength(field.max);
         widget.setText(value);
         if (field != Field.KEY) {
@@ -265,6 +274,7 @@ public final class BoryaApiScreen extends Screen {
         }
         change.run();
         usageDetail = Text.empty();
+        spendingDetail = Text.empty();
         if (switchProfile) {
             catalog = List.of();
         }
@@ -283,7 +293,9 @@ public final class BoryaApiScreen extends Screen {
             setProfile(new Profile(old.provider(), value(Field.ENDPOINT, old.endpoint()), value(Field.MODEL, old.model()),
                     value(Field.VOICE, old.voice()), value(Field.LANGUAGE, old.language()),
                     number(Field.TIMEOUT, old.timeoutSeconds()), number(Field.RATE, old.ratePerMinute()),
-                    number(Field.BUDGET, old.monthlyLimit()), old.completionTokens(), "", old.enabled()));
+                    number(Field.BUDGET, old.monthlyLimit()), old.completionTokens(), "", old.enabled(),
+                    new Spending(number(Field.MONTH_COST, old.spending().monthlyMicros()),
+                            number(Field.CALL_COST, old.spending().perCallMicros()))));
             return true;
         } catch (IllegalArgumentException failure) {
             status = label("invalid");
@@ -328,6 +340,7 @@ public final class BoryaApiScreen extends Screen {
         catalog = List.of();
         status = label("ready");
         usageDetail = Text.empty();
+        spendingDetail = Text.empty();
     }
 
     private Path remoteAddress() {
@@ -405,6 +418,7 @@ public final class BoryaApiScreen extends Screen {
         pending = true;
         status = label("checking");
         usageDetail = Text.empty();
+        spendingDetail = Text.empty();
         request(new Request(Operation.PROBE, null, null, stage, local, false, null, query, null, 0),
                 () -> BoryaCloudAdministration.probe(client.getServer(), client.player.getUuid(), stage, local, query),
                 Result::probe).whenComplete((result, error) -> client.execute(() -> {
@@ -435,6 +449,11 @@ public final class BoryaApiScreen extends Screen {
     private void showUsage(BoryaCloudAdministration.Probe result) {
         var reserved = result.reserved();
         status = label("usage_summary", reserved.month(), reserved.used(), reserved.limit(), label("unit_" + stage));
+        if (!local) {
+            spendingDetail = reserved.limitMicros() > 0
+                    ? label("money_reserved", reserved.reservedMicros(), reserved.limitMicros())
+                    : label("money_unset");
+        }
         var last = result.last();
         if (last == null) {
             usageDetail = label("usage_none");
@@ -613,9 +632,13 @@ public final class BoryaApiScreen extends Screen {
             context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(label, Math.min(63, boxWidth / 4 - 2)),
                     x + 8 + (widget.getX() > x + boxWidth / 2 ? boxWidth / 2 : 0), widget.getY() + 5, 0xFFF0DAAE);
         }
-        if (baseline != null && limits && !usageDetail.getString().isBlank()) {
-            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(usageDetail.getString(), boxWidth - 8),
+        if (baseline != null && limits) {
+            int usageWidth = !local && height < 240 ? boxWidth / 2 - 8 : boxWidth - 8;
+            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(usageDetail.getString(), usageWidth),
                     x + 4, height - 91, 0xFFF0DAAE);
+            context.drawTextWithShadow(textRenderer,
+                    textRenderer.trimToWidth(spendingDetail.getString(), boxWidth * 3 / 4 - 8),
+                    x + 4, height - 77, 0xFFF0DAAE);
         }
         int statusWidth = baseline == null ? boxWidth * 3 / 4 - 12 : boxWidth - 8;
         context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(status.getString(), statusWidth),

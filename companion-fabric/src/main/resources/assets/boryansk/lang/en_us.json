@@ -514,5 +514,10 @@
   "screen.boryansk.api.outcome_IO_OR_RESPONSE": "Connection or response error",
   "screen.boryansk.api.outcome_INVALID_RESPONSE": "Invalid response",
   "screen.boryansk.api.outcome_CANCELLED": "Cancelled",
-  "screen.boryansk.api.outcome_LIMIT": "Local limit reached"
+  "screen.boryansk.api.outcome_LIMIT": "Local limit reached",
+  "screen.boryansk.api.call_cost": "µ$/call",
+  "screen.boryansk.api.month_cost": "µ$/month",
+  "screen.boryansk.api.money_help": "Microdollars of estimated reservation. 1,000,000 = USD 1. Enter zero in both fields to disable the cap.",
+  "screen.boryansk.api.money_reserved": "Reserved estimate: %s / %s microdollars",
+  "screen.boryansk.api.money_unset": "Monetary reservation is disabled"
 }

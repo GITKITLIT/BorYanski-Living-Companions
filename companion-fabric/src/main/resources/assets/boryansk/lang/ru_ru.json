@@ -454,7 +454,7 @@
   "screen.boryansk.api.voice": "Голос",
   "screen.boryansk.api.language": "Язык",
   "screen.boryansk.api.key": "Ключ",
-  "screen.boryansk.api.timeout": "Тайм-аут (с)",
+  "screen.boryansk.api.timeout": "Таймаут, с",
   "screen.boryansk.api.rate": "Запр./мин",
   "screen.boryansk.api.budget": "Лимит/мес.",
   "screen.boryansk.api.clear_key": "Очистить ключ",
@@ -514,5 +514,10 @@
   "screen.boryansk.api.outcome_IO_OR_RESPONSE": "Ошибка связи или ответа",
   "screen.boryansk.api.outcome_INVALID_RESPONSE": "Некорректный ответ",
   "screen.boryansk.api.outcome_CANCELLED": "Отменён",
-  "screen.boryansk.api.outcome_LIMIT": "Достигнут локальный лимит"
+  "screen.boryansk.api.outcome_LIMIT": "Достигнут локальный лимит",
+  "screen.boryansk.api.call_cost": "мк$/выз.",
+  "screen.boryansk.api.month_cost": "мк$/мес.",
+  "screen.boryansk.api.money_help": "Резерв в миллионных долях доллара США. 1 000 000 = 1 доллар. Два нуля отключают денежный лимит.",
+  "screen.boryansk.api.money_reserved": "Денежный резерв: %s / %s мк$",
+  "screen.boryansk.api.money_unset": "Денежный лимит выключен"
 }
