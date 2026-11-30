@@ -1,9 +1,10 @@
 # INTEGRATION.ID — План слияния и интеграции постоянных модовых ID (`COMPANION-ID`)
 
-**Ветка ID**: `feature/night-companion-id` (версия сборки `0.2.0-alpha.3-id.1`, база `codex/b14-stt-ptt` @ `30d131508ff1cc4ba969105fcb5715edd5851125`)  
-**Проверенные параллельные ветки на `origin`**:
-- `origin/feature/night-cloud-api` — проинспектирована полностью до коммита `f6e2956` (`HANDOFF.CLOUD.md`, сборки `cloud.1` / `cloud.2` с `3e18c8a` и новее).
-- `feature/night-b04-ui-skills` — **отсутствует на удалённом `origin`** (не опубликована в общий репозиторий; анализ ниже основан на общей базе B14 `30d1315`, контракте UI/навыков и наших точках интеграции).
+**Статус интеграции (2026-11-30)**: шаги 1 и 2 выполнены в интеграционной ветке `integration/night-id-cloud` (объединены `feature/night-companion-id` @ `08b4da3` и `origin/feature/night-cloud-api` @ `763feca`, контрольная сборка `0.2.0-alpha.3-integrated.1`).  
+**База объединяемых веток**:
+- `feature/night-companion-id` @ `08b4da37077fc79b6ee7f6844e7f6e3bb16267e7` (`0.2.0-alpha.3-id.1`).
+- `origin/feature/night-cloud-api` @ `763fecaeff264ac5c0a6c6b85583c1425cdb9af4` (`0.2.0-alpha.3-cloud.5`, предварительно подключила контракт ID в `6fd5e41`).
+- `feature/night-b04-ui-skills` — на момент интеграции (`2026-11-30`, повторная проверка `git ls-remote --heads origin` после `5a12014`) **отсутствует на удалённом `origin`**. Ниже зафиксированы актуальные точки подключения для последующего слияния Артура.
 
 ---
 
@@ -51,9 +52,9 @@
 4. В `BoryaVoice` и `BoryaVoicePlayback` используйте `modId` из ветки ID (`Thinking` + `speakerLabel` + `caption`) поверх новой offline/meow логики Cloud.
 5. Не логируйте и не передавайте во внешние LLM/STT/TTS промпты внутренний `Companion.id()`; внешним стабильным идентификатором служит `(world, modId)`.
 
-### Для `feature/night-b04-ui-skills` (`K`, `M`, HUD, Help, перенос команд в GUI)
-1. Для всех списков, карточек, тултипов и заголовков экранов используйте `card.modId()`, `view.modId()` и `BoryaDisplayId.formatModId(card.modId())` (или `hudSettings.current().displayId().label(card.modId(), card.id())`).
-2. Не добавляйте переключатель или отображение UUID в настройках/отладке (`BoryaDisplayId.UUID` и `shortUuid` должны отсутствовать полностью).
-3. Если GUI выполняет действия команд (`rename`, `recall`, `stop`, `release`, `remove`, `transfer`, `grant`, `lives`, `sethome`, `bag`), клиент по-прежнему идентифицирует объект по сетевому `UUID` в C2S-пакетах с серверной проверкой прав (`owned(...)` / `quickTarget(...)`), но **в тексте экранов, диалогах подтверждения и сообщениях об ошибках/успехе показывает исключительно `modId`**.
-4. Для перенесённой в GUI операции подтверждения (`release`, `remove`, `transfer`) либо используйте существующие серверные проверки состояния/ревизии на выделенном C2S-пакете, либо опирайтесь на `BoryaCommandConfirmation` — ни один токен подтверждения не должен содержать UUID.
-5. После слияния обязательно прогоните полный цикл аудита `git grep` на `UuidArgumentType`, `shortUuid`, `shortId`, `display_id.uuid`, `UUID` в `lang/*.json` и пользовательских строках, а также `./gradlew :companion-core:build :companion-fabric:build :companion-fabric:remapJar`.
+### Для `feature/night-b04-ui-skills` (`K`, `M`, HUD, Help, кнопка на `F8`, перенос команд в GUI)
+1. **Открытие настроек ИИ/API (`F8`) из центра `M` / Help**: используйте публичный статический метод `BoryaApiScreen.open(Screen parent)` (`dev.borya.fabric.client.BoryaApiScreen#open`). При закрытии или нажатии «Назад» экран корректно возвращает игрока на `parent`. Клавиша `F8` (`key.boryansk.api`) остаётся активной из мира через `BoryaClient`. Если понадобится прямой вход в экран голоса выбранного Бори из `M`/профиля без промежуточного `F8`, расширьте видимость `BoryaApiVoiceSettingsScreen(Screen parent)` до `public` либо используйте `CompanionVoiceSettingsPackets.Request`/`Reply` (`voice_settings_request_v2`/`voice_settings_reply_v2`, включающий `modId`).
+2. **Подмена исходного `K` (`SkillsScreen`) и центр `M` (`BoryaSkillsScreen`)**: `BoryaClient` перехватывает `net.donila.friend.client.skills.SkillsScreen` при наличии `CompanionMenuPackets.Request.ID` и открывает `BoryaSkillsScreen(hudSettings, centerSettings, hud::interactedWith)`. При переработке `M`/`K` сохраните `onInteraction` (`Consumer<UUID>`), чтобы режим HUD `Visibility.INTERACTION` продолжал срабатывать после покупки/выбора/быстрых команд.
+3. **Единые идентификаторы без UUID (`BoryaDisplayId` и пакеты)**: для всех списков, карточек, профиля, дерева навыков, тултипов и заголовков используйте `card.modId()`, `BoryaDisplayId.formatModId(card.modId())` или `hudSettings.current().displayId().label(card.modId(), card.id())` (`BoryaHudSettings.DEFAULT` использует `BoryaDisplayId.MOD_ID`). Не возвращайте `BoryaDisplayId.UUID` или `shortUuid`, не показывайте `UUID` в UI/Help и передавайте `modId` через `CompanionMenuPackets.Card` / `CompanionHudPackets.Card` / `CompanionProfilePackets.ProfileView` (заполняется на сервере через `BoryaCompanionIds.requireModId(...)`).
+4. **Перенос серверных команд в GUI и Help**: клиент по-прежнему идентифицирует цель по сетевому `UUID` в C2S-пакетах с серверной проверкой прав (`owned(...)` / `quickTarget(...)`), но **в тексте экранов, диалогах подтверждения и Help показывает исключительно `modId`**. Для `release`, `remove`, `transfer` в GUI опирайтесь либо на серверные проверки ревизии/владения, либо на `BoryaCommandConfirmation` (16-символьные непрозрачные Base62-токены).
+5. **Локализация и аудит после слияния**: объединяйте ключи `screen.boryansk.api.*`, `ptt.boryansk.*`, `boryansk.id.mod_id` с новыми ключами UI/Help/Skills без `uuid`/`UUID` в `en_us.json` и `ru_ru.json`, проверяйте `CommandTranslationsTest` и `git grep` на `UuidArgumentType`, `shortUuid`, `shortId`, `display_id.uuid`, `BoryaDisplayId.UUID`, `UUID` в пользовательских строках, затем пересобирайте `./gradlew :companion-core:build :companion-fabric:build :companion-fabric:remapJar :tooling-smoke:compileJava`.

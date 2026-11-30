@@ -1,5 +1,11 @@
 # История изменений
 
+## 0.2.0-alpha.3-integrated.1 · 30 ноября 2026 года
+
+- Объединены ветки `feature/night-companion-id` (`08b4da3`, `0.2.0-alpha.3-id.1`) и `origin/feature/night-cloud-api` (`763feca`, `0.2.0-alpha.3-cloud.5`) в интеграционной ветке `integration/night-id-cloud` без перезаписи исходных веток.
+- Унифицирована идентификация по постоянным модовым ID (`Botya1`, `Мурка2`, `Борянский хан3`) во всех облачных/голосовых подсистемах: «Голос Бори» (`CompanionVoiceSettingsPackets.Reply`), Push-to-Talk (`V`), предпросмотр транскрипции, субтитры, индикатор ожидания, метрики отмены `BoryaVoicePlayback` и команды `/boryan`. Валидированы границы `Reply`/`Values`/`Request`, подтверждено 0 утечек UUID в UI, пакетах и локализации.
+- Подтверждена политика Cloud First (STT/LLM/TTS по умолчанию без неявного локального отката, раздельные согласия, атомарные денежные резервы `CharacterBudget`, измеренные метрики `BoryaProviderMetrics`, опциональный SSH Unix-сокет) и зафиксирован контракт подключения для будущей GUI-ветки `feature/night-b04-ui-skills` (`BoryaApiScreen.open(parent)`, `BoryaDisplayId`, `M`/`K`/HUD/Help). [Сборка и SHA-256](releases/0.2.0-alpha.3-integrated.1/README.md) · [Отчёт](INTEGRATION_REPORT.md) · [Передача](HANDOFF.INTEGRATION.md) · [Команды](COMMANDS.md)
+
 ## 0.2.0-alpha.3-b14-ptt · 29 ноября 2026 года
 
 - Добавлен локальный Push-to-Talk для выбранного живого Бори. Переназначаемая `V` открывает микрофон на время удержания. Индикатор показывает короткий ID. После локального распознавания Vosk текст можно исправить и подтвердить.
